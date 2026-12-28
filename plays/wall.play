@@ -1,0 +1,18 @@
+# Right across the wood, against whatever stands in the way, turning again and again.
+seed 7
+hold ahead 2s look 70 0
+hold ahead 8s
+expect inside < 0.003
+hold ahead+left 6s
+expect inside < 0.003
+hold ahead 1s look -120 0
+hold ahead+right 8s
+expect inside < 0.003
+tap run
+hold ahead 1s look 95 0
+hold ahead 8s
+hold back+left 4s
+expect inside < 0.003
+expect above < 0.35
+expect metres > 20
+expect sound.step_grass_1 >= 1

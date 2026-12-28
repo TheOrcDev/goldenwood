@@ -1,0 +1,12 @@
+# Away from the trailhead, running, and back to it with R.
+seed 7
+tap run
+hold ahead 6s
+expect metres > 12
+expect running = true
+tap restart
+wait 1s
+expect metres = 0
+expect running = false
+expect round < 0.001
+expect state = playing

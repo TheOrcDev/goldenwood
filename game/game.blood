@@ -1,0 +1,190 @@
+/// Goldenwood: a walk round a small wood in the last warm hour of the day. Nothing to win and nobody to fight.
+///
+/// The rules are here. land.blood is the ground as numbers, runner.blood whoever walks on it, show.blood where everything stands,
+/// grow.blood the shapes that the game makes itself, picture.blood what one sees, heard.blood what one hears, hud.blood the words.
+namespace game
+
+const LEFT: u32 = 0
+const RIGHT: u32 = 1
+const AHEAD: u32 = 2
+const BACK: u32 = 3
+const RUNS: u32 = 4
+const STEADY: u32 = 5
+const AGAIN: u32 = 6
+const BEGIN: u32 = 7
+
+pub struct Play {
+    seed: u64
+    detail: u32
+    land: Land
+    wood: Wood
+    posts: Posts
+    stones: Vec<kit.Vec3>
+    me: Walker
+    /// As it was a step before, for pictures between two steps.
+    was: Walker
+    yaw: f32
+    tilt: f32 = 0.0
+    running: bool = false
+    /// How far the mouse has turned on the title, radians.
+    turned: f32 = 0.0
+    /// For how many steps Shift is down.
+    shift: u32 = 0
+    /// The head keeps still when one walks.
+    steady: bool = false
+    /// Steps since the game began, and in which of them the walk did.
+    clock: u64 = 0
+    began: u64 = 0
+    /// Steps without a key or the mouse.
+    idle: u32 = 0
+    /// Where on the path one is or was last near, 0 to 1, and how far one has come round, in rounds.
+    along: f32
+    round: f32 = 0.0
+    state: kit.State = .Menu
+    ears: Ears = Ears {}
+}
+
+/// A key that is down longer than this is held and not tapped: a third of a second.
+const HELD: u32 = 20
+/// How far on along the path from its joint the walk begins.
+const START: f32 = 0.004
+/// Seeds from here on are for looking, not for playing: 1000 begins at the joint of the path, 1250 a quarter of the way round, and the
+/// wood is that of seed 1. A free camera shows only what is near the PLAYER in full, so whoever looks has to stand there.
+const LOOKS: u64 = 1000
+/// 2000 to 2999 stand at the same places and look at the landmark that is nearest.
+priv fn looks(seed: u64) -> bool { seed >= LOOKS && seed < LOOKS * 3 }
+priv fn first_place(seed: u64) -> f32 { if looks(seed) { (seed % LOOKS).to_f32() / 1000.0 } else { START } }
+priv fn first_look(l: Land, seed: u64, at: kit.Vec3, to: kit.Vec3) -> kit.Vec3 {
+    if seed < LOOKS * 2 || !looks(seed) { return to }
+    let best = to
+    let far = 1.0e6f32
+    for (x, z) in [OAK, BRIDGE, FORD, GIANT, OUTCROP] { let d = away(at.x, at.z, (x, z)) ; if d < far { far = d ; best = kit.vec3(x, 0.0, z) } }
+    best
+}
+
+priv fn Play.sets_out(mut g: Play) {
+    let first = first_place(g.seed)
+    let at = g.land.on_path(first)
+    let to = first_look(g.land, g.seed, at, g.land.on_path(first + 0.02))
+    g.me = walker(g.land, g.stones, at)
+    g.was = g.me
+    g.yaw = kit.yaw_of(to.minus(at))
+    g.tilt = 0.02
+    g.along = first
+    g.round = 0.0
+    g.running = false
+    g.idle = 0
+    // another walk, another two birds
+    g.ears.flown = 0
+    g.ears.rustle = g.clock + 1200
+}
+
+impl kit.Game for Play {
+    fn about() -> kit.About {
+        let a = kit.about("Goldenwood").mouse(.Look)
+        for f in FILES { a = a.model(f) }
+        for (name, long) in LOOPS { a = a.loop_part(name, "sound/$name.mp3", 0.12, long) }
+        for (name, many) in ONCE { for k in 1..=many { a = a.sound_file("${name}_$k", "sound/${name}_$k.wav") } }
+        a.action("left", ["KeyA", "ArrowLeft"])
+            .action("right", ["KeyD", "ArrowRight"])
+            .action("ahead", ["KeyW", "ArrowUp"])
+            .action("back", ["KeyS", "ArrowDown"])
+            .action("run", ["ShiftLeft", "ShiftRight"])
+            .action("steady", ["KeyB"])
+            .action("restart", ["KeyR"])
+            .action("begin", ["Enter", "Space", "Mouse0"])
+    }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { shapes(land()) }
+
+    fn start(seed: u64, level: u32) -> Self {
+        let l = land()
+        let (w, posts) = wood(l, if looks(seed) { 1 } else { seed })
+        let stones = l.stones()
+        let me = walker(l, stones, l.on_path(START))
+        let g = Play { seed, detail: level, land: l, wood: w, posts: posts_of(move posts), stones, me, was: me, yaw: 0.0, along: START }
+        g.sets_out()
+        if looks(seed) { g.state = .Playing ; g.clock = 6000 }
+        g
+    }
+
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {
+        g.clock += 1
+        g.was = g.me
+        if i.pressed(AGAIN) { g.sets_out() ; g.state = .Playing ; g.began = g.clock }
+        let want = kit.wish(i.axis(LEFT, RIGHT), i.axis(BACK, AHEAD), g.yaw)
+        // The page keeps the first click for itself, to take the mouse. So looking round begins the walk as well, once it is more than a
+        // hand that trembles.
+        if g.state == .Menu { g.turned += i.now.look_x.abs() + i.now.look_y.abs() }
+        if g.state == .Menu && (i.now.held != 0 || g.turned > 0.04) { g.state = .Playing ; g.began = g.clock }
+        if g.state != .Playing { heard(mut g, mut s) ; return }
+        // a positive yaw turns to the left, and the mouse tells what is to the right
+        g.yaw = kit.turn_between(0.0, g.yaw - i.now.look_x)
+        g.tilt = (g.tilt + i.now.look_y).clamp(-1.35, 1.35)
+        // a tap switches between walking and running; whoever holds it does so only until they let go
+        if i.pressed(RUNS) { g.running = !g.running ; g.shift = 0 }
+        if i.holds(RUNS) { g.shift = std.num.min(g.shift + 1, 100000) }
+        if i.let_go(RUNS) && g.shift > HELD { g.running = !g.running }
+        if i.pressed(STEADY) { g.steady = !g.steady }
+        g.me.step(g.land, g.posts, g.stones, want, g.running)
+        g.idle = if i.now.held != 0 || i.now.look_x != 0.0 || i.now.look_y != 0.0 { 0 } else { std.num.min(g.idle + 1, 1000000) }
+        let near = nearest(g.land.path, g.me.x, g.me.z)
+        if near.far < 9.0 {
+            let on = near.along - g.along
+            // over the joint of the loop
+            if on > 0.5 { on -= 1.0 } else if on < -0.5 { on += 1.0 }
+            g.round += on
+            g.along = near.along
+        }
+        heard(mut g, mut s)
+    }
+
+    fn draw(g: Self, mut p: kit.Picture) {
+        light(mut p)
+        let k = p.between
+        let eyes = g.was.eyes().mix(g.me.eyes(), k)
+        let (down0, side0) = g.was.nod()
+        let (down1, side1) = g.me.nod()
+        let (down, side) = if g.steady { (0.0f32, 0.0f32) } else { (mixed(down0, down1, k), mixed(side0, side1, k)) }
+        // somebody who stands breathes
+        let breath = if g.steady { 0.0 } else { 0.004 * (p.time * 1.4).sin() }
+        let way = kit.way_of(g.yaw + if g.state == .Menu { 0.05 * (p.time * 0.13).sin() } else { 0.0 }, g.tilt)
+        let right = kit.vec3(g.yaw.cos(), 0.0, -g.yaw.sin())
+        let at = eyes.plus(kit.UP.times(down + breath)).plus(right.times(side))
+        p.camera = kit.camera(at, at.plus(way), LENS + 3.0 * soft(WALK * 1.1, RUN, g.me.speed()))
+        draw_wood(g, mut p)
+        current(g, mut p)
+        ripples(g, mut p)
+        leaves_in_the_air(g, mut p)
+        wisps(g, mut p)
+        words(g, mut p)
+    }
+
+    fn state(g: Self) -> kit.State { g.state }
+    fn numbers(g: Self, mut n: kit.Numbers) {
+        n.place("me", kit.vec3(g.me.x, g.me.y, g.me.z))
+        n.number("yaw", g.yaw)
+        n.number("speed", g.me.speed())
+        n.number("metres", g.me.gone)
+        n.number("along", g.along)
+        n.number("round", g.round)
+        // how deep one stands in something, and how high over the ground: both have to stay near 0
+        n.number("inside", g.posts.worst(g.me.x, g.me.z).max(0.0))
+        n.number("above", g.me.y - g.land.floor(g.me.x, g.me.z, g.stones).0)
+        // for the ears: the wind here, how much pine stands round one, how far the water is, what lies underfoot
+        n.number("blow", WIND.at(kit.vec3(g.me.x, 0.0, g.me.z), g.clock.to_f32() * kit.STEP) / WIND.strong)
+        n.number("pine", g.ears.pine)
+        n.number("water", nearest(g.land.stream, g.me.x, g.me.z).far)
+        n.word("ground", GROUND_NAMES[underfoot(g, 0.5, 0.5)])
+        n.flag("running", g.running)
+        n.flag("steady", g.steady)
+        n.flag("bumped", g.me.bumped)
+    }
+
+    /// Goes round the path once, and then stands.
+    fn auto(g: Self) -> Option<kit.Moves> {
+        if g.round >= 1.0 { return .Some(kit.Moves {}) }
+        let to = g.land.on_path(g.along + 2.4 / g.land.long).minus(kit.vec3(g.me.x, 0.0, g.me.z))
+        let turn = kit.turn_between(g.yaw, kit.yaw_of(to)).clamp(-0.035, 0.035)
+        .Some(kit.Moves { held: kit.holding([AHEAD]), look_x: -turn })
+    }
+}

@@ -1,0 +1,13 @@
+# Lost on purpose, off the path and back to it: looking round, up and down, with the head kept still.
+seed 7
+tap steady
+hold ahead 3s
+wait 1s look 90 40
+wait 1s look 90 -80
+expect steady = true
+hold ahead 6s look 60 20
+expect inside < 0.003
+tap steady
+hold back 3s
+expect steady = false
+expect state = playing

@@ -1,0 +1,319 @@
+/// Tests of the walk: its ground, where everything stands, the steps, the sounds and the keys.
+namespace game
+
+priv struct Trip { land: Land, posts: Posts, stones: Vec<kit.Vec3> }
+priv fn trip() -> Trip {
+    let l = land()
+    let (_, posts) = firm(l, 1)
+    let stones = l.stones()
+    Trip { land: l, posts: posts_of(move posts), stones }
+}
+priv fn Trip.free(t: Trip, x: f32, z: f32) -> bool { t.posts.worst(x, z) <= 0.0 && nearest(t.land.path, x, z).far < 18.0 }
+
+test "all round the loop, walking and running, the feet stay on the ground and nothing is walked through" {
+    let t = trip()
+    for running in [false, true] {
+        let w = walker(t.land, t.stones, t.land.on_path(START))
+        let (along, round, steps, stood) = (START, 0.0f32, 0u32, 0u32)
+        while round < 1.0 && steps < 20000 {
+            let to = t.land.on_path(along + 1.6 / t.land.long).minus(kit.vec3(w.x, 0.0, w.z)).unit()
+            let before = w
+            w.step(t.land, t.posts, t.stones, to, running)
+            assert t.posts.worst(w.x, w.z) <= 0.0021
+            assert (w.y - t.land.floor(w.x, w.z, t.stones).0).abs() < 0.32
+            assert away(w.x, w.z, (before.x, before.z)) <= RUN * kit.STEP + 0.001
+            let near = nearest(t.land.path, w.x, w.z)
+            assert near.far < 1.6
+            let on = near.along - along
+            if on > 0.5 { on -= 1.0 } else if on < -0.5 { on += 1.0 }
+            round += on
+            along = near.along
+            stood = if w.speed() < 0.3 { stood + 1 } else { 0 }
+            assert stood < 60
+            steps += 1
+        }
+        assert round >= 1.0
+    }
+}
+
+test "nobody gets through a trunk, a rock or a log, from any side and at any speed, nor sticks to it" {
+    let t = trip()
+    let tried = 0u32
+    for i in 0..t.posts.all.len() {
+        let p = t.posts.all[i]
+        if nearest(t.land.path, p.ax, p.az).far > 14.0 || i % 7 != 0 { continue }
+        for side in 0..8u32 {
+            let a = side.to_f32() * std.f32.TAU / 8.0 + 0.1
+            let (x, z) = (p.ax + a.sin() * (p.radius + BODY + 0.8), p.az + a.cos() * (p.radius + BODY + 0.8))
+            if !t.free(x, z) { continue }
+            let w = walker(t.land, t.stones, kit.vec3(x, 0.0, z))
+            for _ in 0..240u32 {
+                w.step(t.land, t.posts, t.stones, kit.vec3(p.ax - w.x, 0.0, p.az - w.z).unit(), side % 2 == 0)
+                assert t.posts.worst(w.x, w.z) <= 0.0021
+            }
+            // and away from it again. Straight back may lead into a second stone beside it; but of sixteen ways at least three have to
+            // lead a whole metre off, or somebody would have to search for the way out
+            let ways = 0u32
+            for k in 0..16u32 {
+                let b = k.to_f32() * std.f32.TAU / 16.0
+                let out = w
+                for _ in 0..90u32 { out.step(t.land, t.posts, t.stones, kit.vec3(b.sin(), 0.0, b.cos()), false) ; assert t.posts.worst(out.x, out.z) <= 0.0021 }
+                if away(out.x, out.z, (w.x, w.z)) > 1.0 { ways += 1 }
+            }
+            assert ways >= 3
+            tried += 1
+        }
+    }
+    assert tried > 80
+}
+
+test "between two trunks that stand too close one comes back out" {
+    let l = land()
+    let at = l.on_path(0.1)
+    // somebody is 0.6 m wide, and two millimetres on each side count as rounding
+    for gap in [0.1f32, 0.4, 0.55, 0.59, 0.62] {
+        let posts = posts_of([post(at.x - 0.3 - gap * 0.5, at.z, 0.3), post(at.x + 0.3 + gap * 0.5, at.z, 0.3)])
+        for running in [false, true] {
+            let w = walker(l, [], kit.vec3(at.x + 0.02, 0.0, at.z + 1.6))
+            for _ in 0..300u32 { w.step(l, posts, [], kit.vec3(0.0, 0.0, -1.0), running) ; assert posts.worst(w.x, w.z) <= 0.0021 }
+            if gap < 0.599 { assert w.z > at.z } else { assert w.z < at.z - 0.5 }
+            let z = w.z
+            for _ in 0..90u32 { w.step(l, posts, [], kit.vec3(0.0, 0.0, 1.0), running) }
+            assert w.z > z + 0.8 || gap >= 0.599
+        }
+    }
+}
+
+test "a log is a wall along all of its length" {
+    let l = land()
+    let at = l.on_path(0.1)
+    let posts = posts_of([Post { ax: at.x - 3.0, az: at.z, bx: at.x + 3.0, bz: at.z + 0.5, radius: 0.3 }])
+    for k in 0..12u32 {
+        let w = walker(l, [], kit.vec3(at.x - 2.5 + k.to_f32() * 0.45, 0.0, at.z + 2.0))
+        for _ in 0..60u32 { w.step(l, posts, [], kit.vec3(0.0, 0.0, -1.0), true) ; assert posts.worst(w.x, w.z) <= 0.0021 && w.z > at.z - 0.4 }
+    }
+}
+
+test "the nearest place is found without looking at every part" {
+    let l = land()
+    for i in 0..37u32 { for k in 0..37u32 {
+        let (x, z) = (-90.0 + i.to_f32() * 5.03, -90.0 + k.to_f32() * 4.97)
+        let least = 1.0e12f32
+        for j in 0..l.path.at.len() - 1 {
+            let (a, b) = (l.path.at[j], l.path.at[j + 1].minus(l.path.at[j]))
+            let t = (((x - a.x) * b.x + (z - a.z) * b.z) / b.dot(b).max(0.000001)).clamp(0.0, 1.0)
+            least = least.min(away(x, z, (a.x + b.x * t, a.z + b.z * t)))
+        }
+        let near = nearest(l.path, x, z)
+        assert (near.far - least).abs() < 0.001 && l.on_path(near.along).far_from(kit.vec3(near.x, 0.0, near.z)) < 0.01
+    } }
+}
+
+test "somebody who starts and stops does it softly" {
+    let l = land()
+    let w = walker(l, [], l.on_path(0.30))
+    let posts = posts_of([])
+    let way = l.on_path(0.31).minus(l.on_path(0.30)).unit()
+    let last = 0.0f32
+    for i in 0..40u32 {
+        w.step(l, posts, [], way, false)
+        assert (w.speed() - last).abs() < 0.12
+        last = w.speed()
+        if i == 5 { assert last < 0.9 }
+    }
+    assert last > 1.3 && last <= WALK + 0.01
+    let (x, z) = (w.x, w.z)
+    for _ in 0..40u32 { w.step(l, posts, [], kit.Vec3 {}, false) }
+    assert w.speed() == 0.0 && away(w.x, w.z, (x, z)) < 0.45
+    // and then it stays exactly where it is, on a slope too
+    let (x, z) = (w.x, w.z)
+    for _ in 0..200u32 { w.step(l, posts, [], kit.Vec3 {}, false) }
+    assert w.x == x && w.z == z
+}
+
+test "the bridge carries, its rails hold, and the stones of the ford are dry" {
+    let t = trip()
+    let way = t.land.bridge_way()
+    let from = kit.vec3(BRIDGE.0 - way.x * 5.0, 0.0, BRIDGE.1 - way.z * 5.0)
+    let side = kit.vec3(-way.z, 0.0, way.x)
+    for slant in [0.0f32, 0.35, -0.35] {
+        let w = walker(t.land, t.stones, from)
+        let boards = 0u32
+        for i in 0..500u32 {
+            let want = if i < 110 { way } else { way.plus(side.times(slant)).unit() }
+            w.step(t.land, t.posts, t.stones, want, false)
+            let (u, v) = on_bridge(t.land, w.x, w.z)
+            if t.land.floor(w.x, w.z, t.stones).1 == .Boards { boards += 1 ; assert w.y > 0.3 }
+            if v.abs() < BRIDGE_LONG - 0.3 { assert u.abs() < BRIDGE_WIDE }
+        }
+        assert boards > 100
+        let (_, v) = on_bridge(t.land, w.x, w.z)
+        assert v > BRIDGE_LONG
+    }
+    for s in t.stones { assert t.land.floor(s.x, s.z, t.stones).1 == .Stone && t.land.floor(s.x, s.z, t.stones).0 > 0.05 }
+}
+
+test "nobody leaves the wood" {
+    let t = trip()
+    for k in 0..16u32 {
+        let a = k.to_f32() * std.f32.TAU / 16.0
+        let w = walker(t.land, t.stones, t.land.on_path(k.to_f32() / 16.0))
+        for _ in 0..1500u32 {
+            w.step(t.land, t.posts, t.stones, kit.vec3(a.sin(), 0.0, a.cos()), true)
+            assert w.x.abs() <= EDGE && w.z.abs() <= EDGE && w.x.is_finite() && w.z.is_finite()
+        }
+    }
+}
+
+test "path and stream are where they should be, and everything beside them is dry" {
+    let l = land()
+    assert l.long > 230.0 && l.long < 360.0
+    for i in 0..400u32 {
+        let p = l.on_path(i.to_f32() / 400.0)
+        let (s, h) = (nearest(l.stream, p.x, p.z).far, l.height(p.x, p.z))
+        if away(p.x, p.z, BRIDGE) > 4.0 && away(p.x, p.z, FORD) > 4.0 { assert s > 3.0 && h > 0.35 }
+        assert l.slope(p.x, p.z).y > TOO_STEEP || s < 4.0
+    }
+    for i in 0..60u32 { for k in 0..60u32 {
+        let (x, z) = (-88.0 + i.to_f32() * 3.0, -88.0 + k.to_f32() * 3.0)
+        let s = nearest(l.stream, x, z)
+        if off_water(s, x, z) > 0.6 { assert l.height(x, z) > 0.1 }
+    } }
+}
+
+test "a small thing isn't left out while its place is in the picture, whatever the window's shape" {
+    let c = kit.camera(kit.vec3(0.0, 2.0, 0.0), kit.vec3(3.0, 1.0, -10.0), LENS)
+    for aspect in [0.6f32, 1.0, 1.7777778, 2.37, 3.5555556] {
+        let v = view(c, aspect)
+        for i in 0..41u32 { for k in 0..21u32 {
+            let ray = c.ray_through((-1.0 + i.to_f32() * 0.05) * 0.999, (-1.0 + k.to_f32() * 0.1) * 0.999, aspect)
+            for far in [0.5f32, 3.0, 40.0] { assert v.sees(c.at.plus(ray.way.times(far)), 0.01) }
+        } }
+    }
+    let v = view(c, 1.7777778)
+    assert !v.sees(kit.vec3(0.0, 2.0, 9.0), 2.0)
+}
+
+test "what lies on the ground looks up, or nobody would see it" {
+    // not the earth round a trunk: grass stands on it, and a blade gives back light as the ground does, whichever way it faces
+    for m in [fallen(), needles(), pebbles(), moss(), ring()] {
+        let (up, down) = (0u32, 0u32)
+        for t in 0..m.triangles() {
+            let corner = [m.corners[m.indices[t * 3].to_u64()], m.corners[m.indices[t * 3 + 1].to_u64()], m.corners[m.indices[t * 3 + 2].to_u64()]]
+            let (a, b, c) = (kit.vec3(corner[0][0], corner[0][1], corner[0][2]), kit.vec3(corner[1][0], corner[1][1], corner[1][2]), kit.vec3(corner[2][0], corner[2][1], corner[2][2]))
+            let front = b.minus(a).cross(c.minus(a))
+            if front.y > 0.0 { up += 1 } else { down += 1 }
+            // and the light meets the side that one sees
+            assert front.dot(kit.vec3(corner[0][3], corner[0][4], corner[0][5])) > 0.0
+        }
+        assert up > down * 4
+    }
+}
+
+test "the water runs one way all along, and a wake lies behind its stone" {
+    let l = land()
+    for i in 0..40u32 {
+        let p = l.stream.at[(i * 1).to_u64()]
+        let way = l.flow(p.x, p.z)
+        assert (way.length() - 1.0).abs() < 0.001 && way.x < 0.0
+    }
+    // the shape opens along +x: turned as the picture turns it, that is the way of the water
+    let way = l.flow(FORD.0, FORD.1)
+    let ahead = kit.turn_about(kit.UP, kit.yaw_of(way) + std.f32.PI * 0.5).apply(kit.RIGHT)
+    assert ahead.dot(way) > 0.999
+}
+
+test "no sound of a kind comes twice in a row, and each has its number" {
+    let e = Ears {}
+    for kind in 0..ONCE.len() {
+        let last = 999u32
+        let seen: Vec<u32> = []
+        for i in 0..200u32 {
+            let what = e.one_of(kind, at_whole(i.to_i32(), kind.to_i32(), 5))
+            let .Own(n) = what else { assert false ; return }
+            assert n != last
+            last = n
+            if !seen.contains(n) { seen.push(n) }
+        }
+        // all of them are heard, and none that belongs to another kind
+        let first = LOOPS.len().to_u32()
+        for k in 0..kind { first += ONCE[k].1 }
+        assert seen.len() == ONCE[kind].1.to_u64()
+        for n in seen { assert n >= first && n < first + ONCE[kind].1 }
+    }
+}
+
+test "the bridge stands where one walks on it, and its rails can't be walked through from the bank" {
+    let t = trip()
+    let way = t.land.bridge_way()
+    let side = kit.vec3(-way.z, 0.0, way.x)
+    // its foot is where the ground is: nobody climbs a step to it
+    for end in [1.0f32, -1.0f32] {
+        let (x, z) = (BRIDGE.0 + way.x * end * (BRIDGE_LONG + 0.05), BRIDGE.1 + way.z * end * (BRIDGE_LONG + 0.05))
+        assert (t.land.height(x, z) - BRIDGE_FOOT).abs() < 0.20
+    }
+    for end in [1.0f32, -1.0f32] { for from in [1.0f32, -1.0f32] {
+        let at = kit.vec3(BRIDGE.0 + way.x * end * 2.2 + side.x * from * 1.7, 0.0, BRIDGE.1 + way.z * end * 2.2 + side.z * from * 1.7)
+        let w = walker(t.land, t.stones, at)
+        for _ in 0..150u32 { w.step(t.land, t.posts, t.stones, side.times(-from), true) ; let (u, _) = on_bridge(t.land, w.x, w.z) ; assert u * from > 0.8 }
+    } }
+}
+
+test "a tap on Shift switches, and holding it runs only as long as it is held" {
+    let r = kit.run<Play>(1, 0)
+    let (ahead, both) = (kit.Moves { held: kit.holding([AHEAD]) }, kit.Moves { held: kit.holding([AHEAD, RUNS]) })
+    for _ in 0..30u32 { r.step(ahead) }
+    assert !r.game.running && r.game.state == .Playing
+    for _ in 0..6u32 { r.step(both) }
+    for _ in 0..30u32 { r.step(ahead) }
+    assert r.game.running
+    for _ in 0..6u32 { r.step(both) }
+    r.step(ahead)
+    assert !r.game.running
+    for _ in 0..60u32 { r.step(both) ; assert r.game.running }
+    r.step(ahead)
+    assert !r.game.running
+    // and from running, holding it walks until it is let go
+    for _ in 0..3u32 { r.step(both) }
+    r.step(ahead)
+    for _ in 0..60u32 { r.step(both) ; assert !r.game.running }
+    r.step(ahead)
+    assert r.game.running
+}
+
+test "a key begins the walk, looking round does too, and a trembling hand doesn't" {
+    let r = kit.run<Play>(1, 0)
+    for _ in 0..60u32 { r.step(kit.Moves {}) }
+    r.step(kit.Moves { look_x: 0.004, look_y: -0.003 })
+    assert r.game.state == .Menu
+    for _ in 0..5u32 { r.step(kit.Moves { look_x: 0.02 }) }
+    assert r.game.state == .Playing
+    let k = kit.run<Play>(1, 0)
+    k.step(kit.Moves { held: kit.holding([BEGIN]) })
+    assert k.game.state == .Playing
+}
+
+test "what lies on a slope lies on it, whichever way it is turned" {
+    for (x, z) in [(0.0f32, 0.0f32), (0.3, 0.1), (-0.2, 0.4), (0.0, -0.5)] {
+        let up = kit.vec3(x, 1.0, z).unit()
+        for i in 0..12u32 {
+            let t = lies(up, i.to_f32() * 0.55)
+            assert t.apply(kit.UP).far_from(up) < 0.0001
+            // and it is really turned
+            assert t.apply(kit.RIGHT).dot(up).abs() < 0.0001
+        }
+    }
+    assert lies(kit.UP, 1.0).apply(kit.RIGHT).far_from(kit.UP.times(0.0).plus(kit.turn_about(kit.UP, 1.0).apply(kit.RIGHT))) < 0.0001
+}
+
+test "nothing grows out of a log" {
+    let l = land()
+    let (w, posts) = wood(l, 1)
+    let logs = 0u32
+    for p in posts {
+        if away(p.ax, p.az, (p.bx, p.bz)) < 1.0 || away(p.ax, p.az, BRIDGE) < 4.0 { continue }
+        logs += 1
+        for t in w.trees { if KINDS[t.kind.to_u64()].sway > 0.0 { assert p.off(t.at.x, t.at.z) > 0.1 } }
+    }
+    assert logs > 6
+}

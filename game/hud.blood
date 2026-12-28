@@ -1,0 +1,17 @@
+/// The few words there are: the title before the first step, and nothing while one walks.
+namespace game
+
+fn words(g: Play, mut p: kit.Picture) {
+    // they fade as soon as somebody goes
+    let there = if g.state == .Menu { 1.0 } else { soft(1.2, 0.0, (g.clock - g.began).to_f32() * kit.STEP) }
+    if there > 0.01 {
+        let (white, soft_white) = (kit.rgb(0xFFF6E2).faded(there), kit.rgb(0xF4E6C8).faded(there * 0.86))
+        p.words.text(.Left, 9.0, -7.0, 13.0, white, "Goldenwood")
+        p.words.text(.Left, 9.6, 4.0, 4.2, soft_white, "A walk in the last light")
+        p.words.text(.BottomLeft, 9.6, 9.0, 4.0, soft_white, "W A S D and the mouse")
+    }
+    // once, a few steps in, and only this
+    let since = (g.clock - g.began).to_f32() * kit.STEP
+    let hint = if g.state == .Playing { soft(5.0, 6.0, since) * soft(12.0, 11.0, since) } else { 0.0 }
+    if hint > 0.01 { p.words.text(.Bottom, 0.0, 6.0, 4.0, kit.rgb(0xF4E6C8).faded(hint * 0.8), "Shift to run, B steadies the head, M is silence") }
+}

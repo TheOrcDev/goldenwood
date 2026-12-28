@@ -1,0 +1,122 @@
+/// The loudnesses were chosen on a whole walk, written out as sound. The page plays at full loudness only within a tenth of
+/// `reach`, so what stands far off needs a long one.
+///
+/// What one hears: the same gusts that bend the trees, steps on whatever lies underfoot, the stream, and now and then a bird. All of it is
+/// made for this wood (CREDITS.md). Chance comes from numbers, so a walk sounds the same whenever it is walked the same.
+namespace game
+
+/// Loops with their length in seconds, and then what sounds once, with how many of each there are. Their numbers as `.Own` go on in this order.
+const LOOPS: [(str, f32); 4] = [("leaves", 32.0), ("needles", 36.0), ("stream", 28.0), ("insects", 30.0)]
+const ONCE: [(str, u32); 12] = [
+    ("step_earth", 6), ("step_grass", 6), ("step_needles", 6), ("step_wood", 6), ("step_stone", 6), ("step_water", 6),
+    ("bird_song", 2), ("bird_chirp", 2), ("bird_dove", 2), ("bird_robin", 2), ("creak", 3), ("rustle", 2),
+]
+const EARTH: u64 = 0
+const GRASSY: u64 = 1
+const NEEDLY: u64 = 2
+const BOARDS: u64 = 3
+const STONY: u64 = 4
+const WATERY: u64 = 5
+const GROUND_NAMES: [str; 6] = ["earth", "grass", "needles", "wood", "stone", "water"]
+const FIRST_BIRD: u64 = 6
+const BIRDS: u64 = 4
+const CREAK: u64 = 10
+const RUSTLE: u64 = 11
+
+/// What the ears keep from step to step.
+@derive(Copy)
+struct Ears {
+    /// Which of its kind sounded last, so that none comes twice in a row.
+    last: [u32; 12] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    /// How much pine stands round one, slowly.
+    pine: f32 = 0.0
+    /// The step of the game in which the next one comes.
+    bird: u64 = 240
+    bird_kind: u64 = 0
+    creak: u64 = 900
+    rustle: u64 = 1200
+    /// So many birds have flown up out of a bush on this walk.
+    flown: u32 = 0
+}
+
+/// Chance for this moment, 0 to 1.
+priv fn chance(clock: u64, which: u32) -> f32 { at_whole((clock % 1000003).to_i32(), 7, which) }
+/// One of a kind, never the same as the last.
+fn Ears.one_of(mut e: Ears, kind: u64, luck: f32) -> kit.Like {
+    let many = ONCE[kind].1
+    let next = (e.last[kind] + 1 + std.num.min((luck * (many - 1).to_f32()).to_u32(), many - 2)) % many
+    e.last[kind] = next
+    let before = LOOPS.len().to_u32()
+    for k in 0..kind { before += ONCE[k].1 }
+    .Own(before + next)
+}
+
+/// What a foot meets there.
+fn underfoot(g: Play, luck: f32, other: f32) -> u64 {
+    let (high, on) = g.land.floor(g.me.x, g.me.z, g.stones)
+    if on == .Boards { return BOARDS }
+    if on == .Stone { return STONY }
+    if high < -0.05 { return WATERY }
+    let c = cover(g.me.x, g.me.z, nearest(g.land.path, g.me.x, g.me.z), nearest(g.land.stream, g.me.x, g.me.z))
+    // at the border of two grounds now the one is heard and now the other
+    if luck < c.path { EARTH } else if other < c.needles { NEEDLY } else { GRASSY }
+}
+
+fn heard(mut g: Play, mut s: kit.Sound) {
+    let (time, here) = (g.clock.to_f32() * kit.STEP, kit.vec3(g.me.x, g.me.y, g.me.z))
+    let blow = WIND.at(here, time) / WIND.strong
+    let c = cover(here.x, here.z, nearest(g.land.path, here.x, here.z), nearest(g.land.stream, here.x, here.z))
+    g.ears.pine += (c.needles - g.ears.pine) * 0.012
+    s.hold(.Own(0), kit.How { loud: 0.04 + 0.46 * blow.pow(1.3), pitch: 0.94 + 0.10 * blow })
+    s.hold(.Own(1), kit.How { loud: (0.04 + 0.38 * blow.pow(1.3)) * g.ears.pine, pitch: 0.95 + 0.06 * blow })
+    let water = nearest(g.land.stream, here.x, here.z)
+    s.hold(.Own(2), kit.How { loud: 0.60, at: .Some(kit.vec3(water.x, 0.0, water.z)), reach: 18.0 })
+    s.hold(.Own(3), kit.How { loud: 0.25 * soft(21.0, 13.0, away(here.x, here.z, OAK)) })
+
+    let clock = g.clock
+    if g.me.stepped {
+        let kind = underfoot(g, chance(clock, 71), chance(clock, 72))
+        let left = if (g.me.beat.floor().to_u64()) % 2 == 0 { 1.0f32 } else { 0.88 }
+        let what = g.ears.one_of(kind, chance(clock, 73))
+        s.play(what, kit.How { loud: mixed(0.26, 0.35, soft(WALK, RUN, g.me.speed())) * left * mixed(0.75, 1.1, chance(clock, 74)), pitch: mixed(0.92, 1.08, chance(clock, 75)) })
+    }
+    // from a tree somewhere round one, more often where it is open
+    if clock >= g.ears.bird {
+        let kind = (g.ears.bird_kind + 1 + std.num.min((chance(clock, 76) * 3.0).to_u64(), 2)) % BIRDS
+        g.ears.bird_kind = kind
+        let (a, far) = (chance(clock, 77) * std.f32.TAU, mixed(14.0, 32.0, chance(clock, 78)))
+        let what = g.ears.one_of(FIRST_BIRD + kind, chance(clock, 79))
+        s.play(what, kit.How { loud: 0.60, at: .Some(here.plus(kit.vec3(a.sin() * far, 7.0, a.cos() * far))), reach: 60.0 })
+        let open = soft(26.0, 14.0, away(here.x, here.z, OAK)).max(soft(24.0, 12.0, away(here.x, here.z, BIRCHES)))
+        g.ears.bird = clock + (mixed(6.0, 14.0, chance(clock, 80)) * mixed(1.25, 0.8, open) * 60.0).to_u64()
+    }
+    // old wood in a strong gust
+    if blow > 0.75 && clock >= g.ears.creak {
+        let a = chance(clock, 81) * std.f32.TAU
+        let what = g.ears.one_of(CREAK, chance(clock, 82))
+        s.play(what, kit.How { loud: 0.41, at: .Some(here.plus(kit.vec3(a.sin() * 9.0, 5.0, a.cos() * 9.0))), reach: 100.0 })
+        g.ears.creak = clock + (mixed(25.0, 60.0, chance(clock, 83)) * 60.0).to_u64()
+    }
+    // whoever comes near a bush may startle a bird: it flies up out of the leaves, twice on a walk at most
+    if g.state == .Playing && g.ears.flown < 2 && clock >= g.ears.rustle && g.me.speed() > 1.0 {
+        if g.wood.bush_near(here, kit.way_of(g.yaw, 0.0)) is .Some(at) {
+            let what = g.ears.one_of(RUSTLE, chance(clock, 86))
+            s.play(what, kit.How { loud: 0.20, at: .Some(at.plus(kit.UP.times(0.8))), reach: 50.0 })
+            g.ears.flown += 1
+            g.ears.rustle = clock + 70 * 60
+        }
+    }
+}
+/// A bush within four metres that one is walking towards, not one behind.
+priv fn Wood.bush_near(w: Wood, here: kit.Vec3, way: kit.Vec3) -> Option<kit.Vec3> {
+    for i in std.num.max(plot_of(here.x - 4.0), 0)..=std.num.min(plot_of(here.x + 4.0), PLOTS.to_i32() - 1) {
+        for k in std.num.max(plot_of(here.z - 4.0), 0)..=std.num.min(plot_of(here.z + 4.0), PLOTS.to_i32() - 1) {
+            for t in w.low[(i.to_u32() * PLOTS + k.to_u32()).to_u64()] {
+                if t.kind != BUSH && t.kind != BUSH_BERRIES { continue }
+                let to = t.at.minus(here).level()
+                if to.length() < 4.0 && to.dot(way) > 0.5 { return .Some(t.at) }
+            }
+        }
+    }
+    .None
+}

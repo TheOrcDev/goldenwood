@@ -1,0 +1,222 @@
+/// What one sees: the light of the last warm hour, and of all that stands in the wood only what is in view, near things in their fine
+/// shape and far ones in their coarse one.
+namespace game
+
+/// Towards the sun: low in the west-south-west.
+const SUN: kit.Vec3 = kit.Vec3 { x: -0.80, y: 0.64, z: 0.33 }
+const WIND: kit.Wind = kit.Wind { way: kit.Vec3 { x: 0.92, y: 0.0, z: -0.38 }, strong: 0.78, gusts: 0.85 }
+/// The lens up and down, degrees.
+const LENS: f32 = 58.0
+
+fn light(mut p: kit.Picture) {
+    p.sun = SUN
+    p.sun_color = kit.rgb(0xFFD096)
+    p.sky = kit.rgb(0x7494AC)
+    p.horizon = kit.rgb(0xE2CFAF)
+    p.shade = 0.60
+    p.vivid = 1.0
+    p.exposure = 1.42
+    p.clouds = 0.30
+    p.haze = 190.0
+    p.mist = 0.045
+    p.mist_level = 0.2
+    p.mist_high = 2.6
+    p.wind = WIND
+    p.shadow_reach = 14.0
+    p.pictured = false
+    p.sea = .Some(kit.Sea { level: 0.0, color: kit.rgb(0x3A6656), waves: 0.30, clear: 0.70, foam: 0.10 })
+}
+
+/// Which part of the wood the camera sees, in a window of this shape.
+@derive(Copy)
+struct View { at: kit.Vec3, ahead: kit.Vec3, right: kit.Vec3, up: kit.Vec3, wide: f32, high: f32, over_wide: f32, over_high: f32 }
+fn view(c: kit.Camera, aspect: f32) -> View {
+    let high = (c.lens * 0.5).tan()
+    let wide = high * aspect.max(0.05)
+    // the sides lean, so a ball reaches further over them than its radius
+    View { at: c.at, ahead: c.ahead, right: c.right(), up: c.up, wide, high, over_wide: (1.0 + wide * wide).sqrt(), over_high: (1.0 + high * high).sqrt() }
+}
+fn View.sees(v: View, at: kit.Vec3, radius: f32) -> bool {
+    let d = at.minus(v.at)
+    let far = d.dot(v.ahead)
+    if far < -radius { return false }
+    let deep = far.max(0.0)
+    d.dot(v.right).abs() < deep * v.wide + radius * v.over_wide && d.dot(v.up).abs() < deep * v.high + radius * v.over_high
+}
+
+fn draw_wood(g: Play, mut p: kit.Picture) {
+    let v = view(p.camera, p.aspect)
+    let eye = p.camera.at
+    // the ground
+    for i in 0..TILES { for k in 0..TILES {
+        let middle = kit.vec3(-HALF + (i.to_f32() + 0.5) * TILE, 2.0, -HALF + (k.to_f32() + 0.5) * TILE)
+        if v.sees(middle, TILE * 0.98) { p.add(kit.Thing { shape: .Own(GROUND + i * TILES + k), at: kit.Vec3 {}, rough: 0.95, casts: false }) }
+    } }
+    for side in 0..4u32 { p.add(kit.Thing { shape: .Own(HILLS + side), at: kit.Vec3 {}, rough: 0.95, casts: false }) }
+    let near = if g.detail == 0 { 0.6f32 } else if g.detail == 1 { 1.0 } else { 1.2 }
+    // trees, and those whose shadow falls into the picture from outside it
+    let thrown = SUN.level().times(-1.0 / SUN.y)
+    let maps = if g.detail >= 2 { 130.0f32 } else { 58.0 }
+    for t in g.wood.trees {
+        let k = KINDS[t.kind.to_u64()]
+        let far = t.at.minus(eye).level().length()
+        let (high, reach) = (k.high * t.size, k.reach * t.size)
+        let seen = v.sees(t.at.plus(kit.UP.times(high * 0.5)), (high * high * 0.25 + reach * reach).sqrt() + k.sway)
+        // Its shadow lies from its foot to as far away as the sun stands low. The shadow maps reach 56 metres, on the high level further:
+        // what falls beyond nobody sees.
+        let shades = false
+        if far < maps + high * 1.4 {
+            for part in [0.0f32, 0.2, 0.45, 0.7, 0.95] {
+                let there = t.at.plus(thrown.times(high * part))
+                if there.minus(eye).level().length() < maps && v.sees(there, reach.max(1.0) + 0.6) { shades = true ; break }
+            }
+        }
+        if !seen && !shades { continue }
+        // and a crown shades itself, also when one stands under it and looks up
+        plant(mut p, t, far > k.far * near, shades || seen && far < maps)
+    }
+    // the stones of the ford
+    for i in 0..g.stones.len() {
+        let s = g.stones[i]
+        if s.far_from(eye) < 60.0 && v.sees(s, 0.7) { p.add(kit.Thing { shape: .Own(SLAB), at: s, turn: kit.turn_about(kit.UP, i.to_f32() * 2.1), size: kit.vec3(1.0 + 0.10 * (i % 2).to_f32(), 1.0, 1.0), rough: 0.85 }) }
+    }
+    for t in g.wood.scrub {
+        let far = t.at.far_from(eye)
+        if far > t.gone || !v.sees(t.at.plus(kit.UP.times(0.4)), 1.7 * t.size) { continue }
+        p.add(kit.Thing { shape: .Own(SCRUB), at: t.at, size: kit.vec3(t.size, t.size, t.size), turn: t.turn, color: t.tint, rough: 0.9, stuff: .Leaves, thin: true, sway: 0.2, casts: false })
+    }
+    // what grows low, near enough to be seen
+    let reach = 64.0f32
+    for i in std.num.max(plot_of(eye.x - reach), 0)..=std.num.min(plot_of(eye.x + reach), PLOTS.to_i32() - 1) {
+        for k in std.num.max(plot_of(eye.z - reach), 0)..=std.num.min(plot_of(eye.z + reach), PLOTS.to_i32() - 1) {
+            let middle = kit.vec3((i.to_f32() + 0.5 - PLOTS.to_f32() * 0.5) * PLOT, 0.0, (k.to_f32() + 0.5 - PLOTS.to_f32() * 0.5) * PLOT)
+            let n = (i.to_u32() * PLOTS + k.to_u32()).to_u64()
+            // from corner to corner, with what stands on it and its shadow
+            if !v.sees(kit.vec3(middle.x, g.wood.level[n] + 0.4, middle.z), PLOT * 1.0) { continue }
+            for t in g.wood.low[n] {
+                let kind = KINDS[t.kind.to_u64()]
+                let far = t.at.far_from(eye)
+                if far > kind.gone * near || !v.sees(t.at, (kind.high * 1.7 + kind.reach) * t.size) { continue }
+                // it grows out of the ground instead of standing there at once
+                let there = soft(kind.gone * near, kind.gone * near * 0.8, far)
+                let shown = t
+                shown.size = t.size * there
+                // the shadow of a fern is seen from near only; a bush, a log and a stone throw theirs further
+                plant(mut p, shown, far > kind.far * near, far < (if kind.high < 0.7 && kind.reach < 1.0 { 11.0f32 } else { 34.0 }) * near)
+            }
+            for t in g.wood.lawns[n] {
+                let far = t.at.far_from(eye)
+                let gone = t.gone * near
+                if far > gone || !v.sees(t.at, 1.45 * t.size.max(0.7)) { continue }
+                let there = soft(gone, gone * 0.72, far) * t.size
+                // far away fewer patches stand, and each covers more
+                let broad = t.size * (0.6 + 0.4 * there / t.size) * if t.shape < LAWN_FAR { 1.0 + 0.55 * soft(20.0, 46.0, far) } else { 1.0 }
+                let shape = if t.shape < LAWN_FAR && far > 9.5 * near { t.shape + LAWN_FAR } else { t.shape }
+                p.add(kit.Thing { shape: .Own(shape), at: t.at, size: kit.vec3(broad, there, broad), turn: t.turn, color: t.tint, rough: 0.9, stuff: if t.shape == PEBBLES || t.shape == NEEDLES || t.shape == MOSS || t.shape == FOOT || t.shape == SLAB { .Plain } else { .Leaves }, thin: true, sway: 0.25, casts: false })
+            }
+        }
+    }
+}
+priv fn plant(mut p: kit.Picture, t: Plant, far: bool, casts: bool) {
+    let k = KINDS[t.kind.to_u64()]
+    p.add(kit.Thing { shape: .Model(t.kind * 2 + if far { 1u32 } else { 0 }), at: t.at, size: kit.vec3(t.size, t.size, t.size), turn: t.turn, color: t.tint, sway: k.sway * t.size, casts })
+}
+
+/// Goes round in a box, so that what floats stays where it is in the world while the box moves with the eye.
+priv fn floats(share: f32, gone: f32, middle: f32, room: f32) -> f32 { middle - room * 0.5 + std.f32.rem_euclid(share * room + gone - middle + room * 0.5, room) }
+
+/// Leaves that come down, each with a time, a swing and a turn of its own.
+fn leaves_in_the_air(g: Play, mut p: kit.Picture) {
+    let r = kit.dice(g.seed, "falling")
+    let middle = p.camera.at.plus(p.camera.ahead.level().times(7.0))
+    let room = kit.vec3(24.0, 9.0, 24.0)
+    // most under the birches and round the old oak
+    let here = 0.40 + 0.6 * soft(26.0, 12.0, away(middle.x, middle.z, BIRCHES)).max(soft(24.0, 12.0, away(middle.x, middle.z, OAK)))
+    let many = (300.0 * here * if g.detail == 0 { 0.5f32 } else { 1.0 }).to_u32()
+    let way = WIND.way.unit_or(kit.RIGHT)
+    let blown = p.time * 0.42
+    for i in 0..many {
+        let (a, b, c) = (r.unit_f32(), r.unit_f32(), r.unit_f32())
+        let (falls, swing, often, phase, spin) = (r.range_f32(0.45, 0.85), r.range_f32(0.15, 0.5), r.range_f32(1.3, 2.4), r.range_f32(0.0, std.f32.TAU), r.range_f32(-1.6, 1.6))
+        let t = p.time * often + phase
+        let at = kit.vec3(floats(a, way.x * blown + swing * t.sin(), middle.x, room.x), floats(b, -p.time * falls + 0.10 * (t * 2.0).cos(), middle.y + 2.6, room.y), floats(c, way.z * blown + swing * (t * 0.83 + 1.0).sin(), middle.z, room.z))
+        let edge = ((at.x - middle.x).abs() / room.x).max((at.z - middle.z).abs() / room.z).max((at.y - middle.y - 2.6).abs() / room.y)
+        let there = ((0.5 - edge) * 10.0).clamp(0.0, 1.0)
+        if there <= 0.02 { continue }
+        // it lies against the way it swings, as a leaf does
+        let turn = kit.turn_about(kit.UP, phase * 3.0 + p.time * spin).then(kit.turn_about(kit.AHEAD, 0.9 * t.cos())).then(kit.turn_about(kit.RIGHT, 0.6 * (t * 1.27).sin()))
+        let size = there * (1.0 + 0.5 * a)
+        p.add(kit.Thing { shape: .Own(if i % 5 < 3 { LEAF_BIRCH } else { LEAF_OAK }), at, size: kit.vec3(size, size, size), turn, stuff: .Leaves, thin: true, rough: 0.8, casts: false })
+    }
+    p.motes(g.seed, "pollen", p.camera.at.plus(p.camera.ahead.times(5.0)), kit.vec3(16.0, 5.0, 16.0), if g.detail == 0 { 40 } else { 90 }, kit.rgb(0xFFDFA0), 0.8)
+}
+
+/// Pale streaks that run down with the water: the longest in the middle, and all of them bend with the stream.
+fn current(g: Play, mut p: kit.Picture) {
+    let r = kit.dice(5, "current")
+    let line = g.land.stream
+    let parts = (line.at.len() - 1).to_f32()
+    let eye = p.camera.at
+    let v = view(p.camera, p.aspect)
+    if nearest(line, eye.x, eye.z).far > 34.0 { return }
+    for _ in 0..1000u32 {
+        let (share, across, long, quick) = (r.unit_f32(), r.range_f32(-0.86, 0.86), r.range_f32(0.35, 1.15), r.range_f32(0.8, 1.2))
+        let along = std.f32.rem_euclid(share + p.time * 0.0021 * quick * (1.25 - 0.6 * across.abs()), 1.0) * parts
+        let i = std.num.min(along.to_u64(), line.at.len() - 2)
+        let at = line.at[i].mix(line.at[i + 1], along - i.to_f32())
+        if away(at.x, at.z, (eye.x, eye.z)) > 32.0 { continue }
+        let way = line.at[i + 1].minus(line.at[i]).unit_or(kit.RIGHT)
+        let off = across * water_wide(at.x) + 0.05 * (p.time * 0.9 + share * 40.0).sin()
+        // each one comes and goes
+        let there = (p.time * 0.35 * quick + share * 90.0).sin().max(0.0)
+        if there < 0.05 { continue }
+        // where the bank reaches into the stream there is none
+        let (x, z) = (at.x - way.z * off, at.z + way.x * off)
+        if !v.sees(kit.vec3(x, 0.0, z), 0.9) { continue }
+        let room = soft(-0.12, -0.45, off_water(nearest(line, x, z), x, z))
+        if room < 0.1 { continue }
+        p.add(kit.Thing { shape: .Own(STREAK), at: kit.vec3(x, 0.012, z), size: kit.vec3(long * 1.35 * there, 1.0, 0.13 * there * room), turn: kit.turn_about(kit.UP, kit.yaw_of(way) + std.f32.PI * 0.5), color: kit.rgb(0x5A8478).mix(kit.rgb(0xD6E4DA), 0.35 + 0.60 * there), rough: 0.25, casts: false })
+    }
+}
+
+/// Wakes that leave the stones in the water, drift away with it and fade into its colour. They get smaller before they would touch the bank.
+fn ripples(g: Play, mut p: kit.Picture) {
+    let v = view(p.camera, p.aspect)
+    let eye = p.camera.at
+    for (at, wide) in g.wood.wet {
+        let far = away(at.x, at.z, (eye.x, eye.z))
+        if far > 30.0 || !v.sees(kit.vec3(at.x, 0.0, at.z), 1.8) { continue }
+        let way = g.land.flow(at.x, at.z)
+        for j in 0..3u32 {
+            let own = at.x * 0.37 + at.z * 0.61
+            let k = std.f32.rem_euclid(p.time * 0.17 + own + j.to_f32() / 3.0, 1.0)
+            // now more to one side of the stone, now more to the other
+            let aside = 0.28 * wide * (own * 7.0 + j.to_f32() * 2.1).sin()
+            let middle = kit.vec3(at.x + way.x * wide * (0.10 + 1.5 * k) - way.z * aside, 0.0, at.z + way.z * wide * (0.10 + 1.5 * k) + way.x * aside)
+            let size = wide * (0.95 + 0.55 * k)
+            // both ends and the front have to lie in the water
+            let room = 1.0f32
+            for (u, w) in [(0.5f32, 0.87f32), (0.5, -0.87), (1.0, 0.0)] {
+                let (x, z) = (middle.x + (way.x * u - way.z * w) * size, middle.z + (way.z * u + way.x * w) * size)
+                room = room.min(soft(0.02, -0.28, off_water(nearest(g.land.stream, x, z), x, z)))
+            }
+            let there = room * soft(0.0, 0.12, k) * soft(1.0, 0.72, k)
+            if there < 0.06 { continue }
+            p.add(kit.Thing { shape: .Own(RING), at: kit.vec3(middle.x, 0.010 + 0.001 * j.to_f32(), middle.z), size: kit.vec3(size, 1.0, size * (0.45 + 0.55 * there)), turn: kit.turn_about(kit.UP, kit.yaw_of(way) + std.f32.PI * 0.5), color: kit.rgb(0x5A8478).mix(kit.rgb(0xCFE0D4), 0.80 * there * (1.0 - 0.6 * k)), rough: 0.3, casts: false })
+        }
+    }
+}
+
+/// Small lights that drift along the path, for somebody who has stood still for long.
+fn wisps(g: Play, mut p: kit.Picture) {
+    let much = soft(9.0, 13.0, g.idle.to_f32() * kit.STEP)
+    if much <= 0.0 || g.state != .Playing { return }
+    for i in 0..7u32 {
+        let k = std.f32.rem_euclid(p.time * 0.11 + i.to_f32() / 7.0, 1.0)
+        let at = g.land.on_path(g.along + (2.0 + k * 13.0) / g.land.long)
+        let own = i.to_f32() * 2.4
+        let place = kit.vec3(at.x + 0.5 * (p.time * 0.7 + own).sin(), g.land.height(at.x, at.z).max(0.2) + 0.9 + 0.25 * (p.time * 1.1 + own).sin(), at.z + 0.5 * (p.time * 0.6 + own * 1.7).cos())
+        let fade = much * soft(0.0, 0.15, k) * soft(1.0, 0.8, k)
+        for (size, bright) in [(0.05f32, 4.0f32), (0.34, 0.35)] { p.sprites.push(kit.Sprite { at: place, tail: place, size, color: kit.rgb(0xFFD27A), bright, fade }) }
+    }
+}

@@ -1,0 +1,237 @@
+/// Somebody who walks through the wood: feet on the ground, round trunks and rocks, over the bridge. The kit's walker knows only upright
+/// blocks and balls, and this ground is a slope everywhere, so the steps are worked out here, on the plane.
+///
+///     w.step(land, posts, want, running)
+namespace game
+
+/// Something that nobody walks through, seen from above: round, or long as a log is. It reaches as high as it likes.
+@derive(Copy)
+struct Post { ax: f32, az: f32, bx: f32, bz: f32, radius: f32 }
+fn post(x: f32, z: f32, radius: f32) -> Post { Post { ax: x, az: z, bx: x, bz: z, radius } }
+
+/// All of them, by squares of the ground, so that a step asks only those near it.
+struct Posts { all: Vec<Post>, squares: Vec<Vec<u32>> }
+priv const SQUARE: f32 = 4.0
+priv const ACROSS: u32 = 40
+priv fn square_of(v: f32) -> i32 { ((v + SQUARE * ACROSS.to_f32() * 0.5) / SQUARE).floor().to_i32() }
+fn posts_of(move all: Vec<Post>) -> Posts {
+    let squares: Vec<Vec<u32>> = []
+    for _ in 0..ACROSS * ACROSS { squares.push([]) }
+    for i in 0..all.len() {
+        let p = all[i]
+        let reach = p.radius + BODY + 0.3
+        for x in square_of(p.ax.min(p.bx) - reach)..=square_of(p.ax.max(p.bx) + reach) {
+            for z in square_of(p.az.min(p.bz) - reach)..=square_of(p.az.max(p.bz) + reach) {
+                if x >= 0 && z >= 0 && x < ACROSS.to_i32() && z < ACROSS.to_i32() { squares[(x.to_u32() * ACROSS + z.to_u32()).to_u64()].push(i.to_u32()) }
+            }
+        }
+    }
+    Posts { all, squares }
+}
+fn Posts.near(p: Posts, x: f32, z: f32) -> Vec<u32> {
+    let (i, k) = (square_of(x), square_of(z))
+    if i < 0 || k < 0 || i >= ACROSS.to_i32() || k >= ACROSS.to_i32() { return [] }
+    p.squares[(i.to_u32() * ACROSS + k.to_u32()).to_u64()].clone()
+}
+/// The way out of it for somebody at x, z: how deep in, and which way. Below 0 it is free.
+fn Post.deep(p: Post, x: f32, z: f32) -> (f32, f32, f32) {
+    let (wx, wz) = (p.bx - p.ax, p.bz - p.az)
+    let k = (((x - p.ax) * wx + (z - p.az) * wz) / (wx * wx + wz * wz).max(0.000001)).clamp(0.0, 1.0)
+    let (dx, dz) = (x - p.ax - wx * k, z - p.az - wz * k)
+    let far = (dx * dx + dz * dz).sqrt()
+    // exactly in its middle any way out will do
+    if far < 0.00001 { return (p.radius + BODY, 1.0, 0.0) }
+    (p.radius + BODY - far, dx / far, dz / far)
+}
+/// How far a place is from its outside, metres; below 0 it is within.
+fn Post.off(p: Post, x: f32, z: f32) -> f32 { BODY - p.deep(x, z).0 }
+/// How deep somebody there stands in whatever is deepest.
+fn Posts.worst(p: Posts, x: f32, z: f32) -> f32 {
+    let worst = -1000.0f32
+    for i in p.near(x, z) { worst = worst.max(p.all[i.to_u64()].deep(x, z).0) }
+    worst
+}
+
+/// How wide somebody is, and how high the eyes are, metres.
+const BODY: f32 = 0.30
+const EYES: f32 = 1.65
+const WALK: f32 = 1.9
+const RUN: f32 = 3.9
+/// How fast the speed changes: a soft start, and a stop within a step or two. Metres a second, each second.
+priv const STARTS: f32 = 6.5
+priv const STOPS: f32 = 9.0
+/// Steeper than this nobody gets up: the least height of the ground's normal, 40 degrees.
+priv const TOO_STEEP: f32 = 0.766
+/// So far from the path one gets, metres; round the old oak further.
+const LEASH: f32 = 21.0
+/// And nobody comes nearer than this to the edge of the ground.
+const EDGE: f32 = 74.0
+
+@derive(Copy)
+struct Walker {
+    x: f32
+    z: f32
+    /// Where the feet are, softly: the ground has edges, and nobody's head jumps over them.
+    y: f32
+    /// Metres a second.
+    vx: f32 = 0.0
+    vz: f32 = 0.0
+    /// Metres walked, and steps: a whole number whenever a foot comes down. They are counted, not worked out from the metres, or the
+    /// head would jump when a step gets longer.
+    gone: f32 = 0.0
+    beat: f32 = 0.0
+    /// How much the head moves, 0 standing to 1.
+    bob: f32 = 0.0
+    /// Whether a foot came down in this step.
+    stepped: bool = false
+    bumped: bool = false
+}
+
+/// What one stands on: the ground, the bridge's boards or a stone in the stream.
+@derive(Copy, Eq, Show)
+enum Floor { Ground, Boards, Stone }
+
+/// Across the bridge and along it, from its middle: its long side lies along the path.
+fn on_bridge(l: Land, x: f32, z: f32) -> (f32, f32) {
+    let way = l.bridge_way()
+    let (dx, dz) = (x - BRIDGE.0, z - BRIDGE.1)
+    (dx * -way.z + dz * way.x, dx * way.x + dz * way.z)
+}
+fn Land.bridge_way(l: Land) -> kit.Vec3 {
+    let at = nearest(l.path, BRIDGE.0, BRIDGE.1).along
+    l.on_path(at + 0.006).minus(l.on_path(at - 0.006)).unit_or(kit.AHEAD)
+}
+const BRIDGE_LONG: f32 = 2.9
+const BRIDGE_WIDE: f32 = 0.78
+/// How high the bridge's ends stand, and how much higher its middle.
+const BRIDGE_FOOT: f32 = 0.64
+const BRIDGE_RISE: f32 = 0.35
+fn deck(v: f32) -> f32 { BRIDGE_FOOT + BRIDGE_RISE * (1.0 - (v / BRIDGE_LONG) * (v / BRIDGE_LONG)) }
+/// The five flat stones of the ford, along the path.
+fn Land.stones(l: Land) -> Vec<kit.Vec3> {
+    let at = nearest(l.path, FORD.0, FORD.1).along
+    let out: Vec<kit.Vec3> = []
+    for i in 0..5u32 {
+        let p = l.on_path(at + (i.to_f32() - 2.0) * 0.98 / l.long)
+        let aside = [0.12f32, -0.16, 0.08, -0.10, 0.15][i.to_u64()]
+        out.push(kit.vec3(p.x + aside, 0.12, p.z - aside * 0.4))
+    }
+    out
+}
+const STONE: f32 = 0.46
+
+/// How high one stands there, and on what.
+fn Land.floor(l: Land, x: f32, z: f32, stones: [kit.Vec3]) -> (f32, Floor) {
+    let ground = l.height(x, z)
+    let (u, v) = on_bridge(l, x, z)
+    if u.abs() <= BRIDGE_WIDE + 0.2 && v.abs() <= BRIDGE_LONG { let high = deck(v) ; if high > ground { return (high, .Boards) } }
+    // one steps from stone to stone and not into the water between two of them
+    for i in 0..stones.len() {
+        let (a, b) = (stones[i], stones[std.num.min(i + 1, stones.len() - 1)])
+        let (wx, wz) = (b.x - a.x, b.z - a.z)
+        let k = (((x - a.x) * wx + (z - a.z) * wz) / (wx * wx + wz * wz).max(0.000001)).clamp(0.0, 1.0)
+        if away(x, z, (a.x + wx * k, a.z + wz * k)) < STONE && a.y > ground { return (a.y, .Stone) }
+    }
+    (ground, .Ground)
+}
+
+fn walker(l: Land, stones: [kit.Vec3], at: kit.Vec3) -> Walker { Walker { x: at.x, z: at.z, y: l.floor(at.x, at.z, stones).0 } }
+
+fn Walker.speed(w: Walker) -> f32 { (w.vx * w.vx + w.vz * w.vz).sqrt() }
+fn Walker.eyes(w: Walker) -> kit.Vec3 { kit.vec3(w.x, w.y + EYES, w.z) }
+
+/// One step of 1/60 s. `want`: which way, at most 1 long, level.
+fn Walker.step(mut w: Walker, l: Land, posts: Posts, stones: [kit.Vec3], want: kit.Vec3, running: bool) {
+    let want = want.level().at_most(1.0)
+    let (floor, on) = l.floor(w.x, w.z, stones)
+    // up a slope one gets slower, and down a little too
+    let slope = if on == .Ground { l.slope(w.x, w.z) } else { kit.UP }
+    let climb = -(want.x * slope.x + want.z * slope.z) / slope.y.max(0.2)
+    let wading = on == .Ground && floor < -0.06
+    let pace = (if running { RUN } else { WALK }) * (1.0 - (climb.max(climb * -0.45) * 0.75).clamp(0.0, 0.6)) * (if wading { 0.62 } else { 1.0 })
+    let (gx, gz) = (want.x * pace, want.z * pace)
+    // too steep to climb: what goes up the slope is taken away
+    if slope.y < TOO_STEEP {
+        let (sx, sz) = (slope.x, slope.z)
+        let down = (sx * sx + sz * sz).sqrt().max(0.0001)
+        let into = (gx * sx + gz * sz) / down
+        if into < 0.0 { gx -= sx / down * into ; gz -= sz / down * into }
+    }
+    let (dx, dz) = (gx - w.vx, gz - w.vz)
+    let far = (dx * dx + dz * dz).sqrt()
+    let most = (if want.length() > 0.05 { STARTS } else { STOPS }) * kit.STEP
+    let k = if far <= most { 1.0f32 } else { most / far }
+    w.vx += dx * k
+    w.vz += dz * k
+
+    let (from_x, from_z) = (w.x, w.z)
+    let (x, z) = (w.x + w.vx * kit.STEP, w.z + w.vz * kit.STEP)
+    w.bumped = false
+    // out of whatever is deepest, a few times: between two trunks one push may go into the other
+    for _ in 0..6u32 {
+        let (deep, ox, oz) = (0.0f32, 0.0f32, 0.0f32)
+        for i in posts.near(x, z) {
+            let (d, px, pz) = posts.all[i.to_u64()].deep(x, z)
+            if d > deep { deep = d ; ox = px ; oz = pz }
+        }
+        if deep <= 0.00005 { break }
+        x += ox * deep
+        z += oz * deep
+        let into = w.vx * ox + w.vz * oz
+        if into < 0.0 { w.vx -= ox * into ; w.vz -= oz * into }
+        w.bumped = true
+    }
+    // the bridge has rails: who is on it stays between them
+    let (u, v) = on_bridge(l, x, z)
+    let (u0, v0) = on_bridge(l, from_x, from_z)
+    if v.abs() < BRIDGE_LONG - 0.1 {
+        let room = BRIDGE_WIDE - BODY * 0.6
+        let inside = u0.abs() <= room + 0.02 && (v0.abs() >= BRIDGE_LONG - 0.1 || l.floor(from_x, from_z, stones).1 == .Boards)
+        let way = l.bridge_way()
+        if inside {
+            let less = u - u.clamp(-room, room)
+            if less != 0.0 { x += way.z * less ; z -= way.x * less ; let across = w.vx * -way.z + w.vz * way.x ; w.vx += way.z * across ; w.vz -= way.x * across ; w.bumped = true }
+        } else if u.abs() < BRIDGE_WIDE + BODY && l.floor(x, z, stones).0 > w.y + 0.35 {
+            // from the stream the boards are a wall
+            x = from_x
+            z = from_z
+            w.bumped = true
+        }
+    }
+    // the thicket holds one back softly, the further the more
+    let near = nearest(l.path, x, z)
+    let leash = LEASH.max(27.0 - 0.6 * away(x, z, OAK))
+    if near.far > leash {
+        let k = (near.far - leash) / near.far
+        x += (near.x - x) * k
+        z += (near.z - z) * k
+        w.bumped = true
+    }
+    // where the ground ends nobody goes on
+    x = x.clamp(-EDGE, EDGE)
+    z = z.clamp(-EDGE, EDGE)
+    // held from both sides, or nothing that is a place at all: then one stays where one was, which was free
+    if posts.worst(x, z) > 0.002 || !(x.is_finite() && z.is_finite()) { x = from_x ; z = from_z ; w.vx = 0.0 ; w.vz = 0.0 ; w.bumped = true }
+    w.x = x
+    w.z = z
+
+    let (moved_x, moved_z) = (x - from_x, z - from_z)
+    let moved = (moved_x * moved_x + moved_z * moved_z).sqrt()
+    let feet = w.beat.floor()
+    w.gone += moved
+    w.beat += moved / stride(w.speed())
+    w.stepped = moved > 0.004 && w.beat.floor() != feet
+    let lively = (moved / kit.STEP / WALK).clamp(0.0, 1.25)
+    w.bob += (lively - w.bob) * 0.09
+    // the head follows the ground within a tenth of a second
+    let (y, _) = l.floor(x, z, stones)
+    w.y += (y - w.y) * 0.22
+    if (y - w.y).abs() > 0.6 { w.y = y }
+}
+/// How long a step is: longer when one runs.
+fn stride(speed: f32) -> f32 { 0.87 + 0.42 * soft(WALK * 0.9, RUN, speed) }
+/// How far the head is from where it stands still: down at each foot, to its side at every other.
+fn Walker.nod(w: Walker) -> (f32, f32) {
+    let k = w.beat * std.f32.PI
+    (-0.022 * w.bob * k.cos().abs() + 0.012 * w.bob, 0.012 * w.bob * k.sin())
+}

@@ -1,0 +1,8 @@
+# Somebody begins and then only stands there: nothing moves them, and after a while lights show the way.
+seed 7
+tap begin
+wait 20s
+expect state = playing
+expect speed = 0
+expect metres = 0
+expect inside < 0.003

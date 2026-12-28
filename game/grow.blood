@@ -1,0 +1,622 @@
+/// Shapes that the game makes itself: the ground in facets, grass in patches, leaves that fall. The trees, ferns and stones are files.
+namespace game
+
+/// Their numbers in `meshes`. New ones go in before GROUND, which is always the last and as many as there are tiles.
+const LAWN: u32 = 0
+const LAWN_FAR: u32 = 4
+const LEAF_OAK: u32 = 8
+const LEAF_BIRCH: u32 = 9
+const PEBBLES: u32 = 10
+/// Leaves that lie on the ground, and needles with twigs and a cone or two.
+const FALLEN: u32 = 11
+const NEEDLES: u32 = 12
+const HEM: u32 = 13
+/// Cushions of moss, the earth and moss round a trunk's foot, reeds, and a streak on running water.
+const MOSS: u32 = 14
+const FOOT: u32 = 15
+const REEDS: u32 = 16
+const STREAK: u32 = 17
+/// A flat stone to step on, its top at 0.
+const SLAB: u32 = 18
+/// A plant with broad leaves, low scrub for further off, and a wake on the water behind a stone.
+const BROAD: u32 = 19
+const SCRUB: u32 = 20
+const RING: u32 = 21
+const HILLS: u32 = 22
+const GROUND: u32 = 26
+/// Kinds of lawn: wood grass, meadow, sprigs on needles, fallen leaves with a little green.
+const LAWNS: u32 = 4
+/// The ground lies in squares, so that what is behind one isn't drawn.
+const TILE: f32 = 12.0
+const TILES: u32 = 13
+
+fn shapes(l: Land) -> Vec<kit.Mesh> {
+    let out: Vec<kit.Mesh> = []
+    for far in [false, true] { for k in 0..LAWNS { out.push(lawn(k, far)) } }
+    out.push(fallen_leaf(0.105, 0.62, kit.rgb(0xC98A32)))
+    out.push(fallen_leaf(0.080, 0.80, kit.rgb(0xE2B93C)))
+    out.push(pebbles())
+    out.push(fallen())
+    out.push(needles())
+    out.push(hem())
+    out.push(moss())
+    out.push(foot())
+    out.push(reeds())
+    out.push(streak())
+    out.push(slab())
+    out.push(broad())
+    out.push(scrub())
+    out.push(ring())
+    for side in 0..4u32 { out.push(hills_around(l, side)) }
+    let corners = spots(l)
+    let whole = whole_corners(l, corners)
+    for i in 0..TILES { for k in 0..TILES { out.push(tile(l, whole, i, k)) } }
+    out
+}
+
+/// So many corners of the ground in a row.
+priv const ROW: u32 = 157
+
+/// All corners of the ground, a metre apart and a little out of line. At the water's edge they stand exactly on it.
+fn spots(l: Land) -> Vec<kit.Vec3> {
+    let out: Vec<kit.Vec3> = Vec.with_capacity((ROW * ROW).to_u64())
+    let r = kit.dice(1, "ground")
+    for i in 0..ROW {
+        for k in 0..ROW {
+            let (x, z) = (i.to_f32() - HALF, k.to_f32() - HALF)
+            let (a, b) = (r.range_f32(-0.19, 0.19), r.range_f32(-0.19, 0.19))
+            // the outer edge stays straight, for the hills begin there
+            if i > 0 && k > 0 && i + 1 < ROW && k + 1 < ROW { x += a ; z += b }
+            let (path, stream) = (nearest(l.path, x, z), nearest(l.stream, x, z))
+            let dry = off_water(stream, x, z)
+            if dry.abs() < 0.48 && stream.far > 0.2 {
+                x -= (x - stream.x) / stream.far * dry
+                z -= (z - stream.z) / stream.far * dry
+                path = nearest(l.path, x, z)
+                stream = nearest(l.stream, x, z)
+            }
+            out.push(kit.vec3(x, l.height_by(x, z, path, stream), z))
+        }
+    }
+    out
+}
+
+/// A corner of the ground with the way its place looks, all facets round it taken together: so the ground is lit softly, as earth and
+/// grass are, and leaves the hard edges to stones, trunks and leaves.
+/// It also keeps what is asked of it again and again: how far outside the path it is, and its colour there.
+@derive(Copy)
+struct Corner { at: kit.Vec3, n: kit.Vec3, off: f32, light: kit.Vec3 }
+fn Land.corner(l: Land, at: kit.Vec3, n: kit.Vec3) -> Corner { Corner { at, n, off: off_path(nearest(l.path, at.x, at.z), at.x, at.z), light: ground_light(l, at.x, at.z, n.y, false) } }
+fn whole_corners(l: Land, corners: Vec<kit.Vec3>) -> Vec<Corner> {
+    let out: Vec<Corner> = Vec.with_capacity(corners.len())
+    let last = ROW - 1
+    for i in 0..ROW { for k in 0..ROW {
+        let (i0, i1) = (if i > 0 { i - 1 } else { 0 }, std.num.min(i + 1, last))
+        let (k0, k1) = (if k > 0 { k - 1 } else { 0 }, std.num.min(k + 1, last))
+        let across = corners[(i1 * ROW + k).to_u64()].minus(corners[(i0 * ROW + k).to_u64()])
+        let down = corners[(i * ROW + k1).to_u64()].minus(corners[(i * ROW + k0).to_u64()])
+        out.push(l.corner(corners[(i * ROW + k).to_u64()], down.cross(across).unit_or(kit.UP)))
+    } }
+    out
+}
+priv fn tile(l: Land, corners: Vec<Corner>, i: u32, k: u32) -> kit.Mesh {
+    let m = kit.Mesh.new()
+    let n = TILE.to_u32()
+    let row = ROW.to_u64()
+    for a in 0..n {
+        for b in 0..n {
+            let first = ((i * n + a) * ROW + k * n + b).to_u64()
+            let (c00, c01, c10, c11) = (corners[first], corners[first + 1], corners[first + row], corners[first + row + 1])
+            // the shorter way across, or the ground gets long thin splinters
+            if c00.at.far_from(c11.at) < c10.at.far_from(c01.at) { fine(mut m, l, c00, c01, c11, 0) ; fine(mut m, l, c00, c11, c10, 0) } else { fine(mut m, l, c00, c01, c10, 0) ; fine(mut m, l, c10, c01, c11, 0) }
+        }
+    }
+    m
+}
+/// Whether an edge of the ground is halved, and where its middle comes to stand. It asks nothing but its two ends, whichever comes first, so
+/// the facets on both sides of it do the same and no slit opens.
+priv fn halved(l: Land, a: Corner, b: Corner, deep: u32) -> Option<Corner> {
+    let (x, z) = ((a.at.x + b.at.x) * 0.5, (a.at.z + b.at.z) * 0.5)
+    // only where the ground is walked is it drawn fine at all
+    if x.abs() > HALF - 1.5 || z.abs() > HALF - 1.5 { return .None }
+    let (path, stream) = (nearest(l.path, x, z), nearest(l.stream, x, z))
+    let (off, dry) = (off_path(path, x, z), off_water(stream, x, z))
+    if off.abs() > (if deep == 0 { 0.95f32 } else { 0.34 }) && dry.abs() > (if deep == 0 { 1.1f32 } else { 0.42 }) { return .None }
+    let near = if deep == 0 { 0.24f32 } else { 0.13 }
+    if dry.abs() < near && stream.far > 0.2 {
+        x -= (x - stream.x) / stream.far * dry
+        z -= (z - stream.z) / stream.far * dry
+    }
+    .Some(l.corner(kit.vec3(x, l.height(x, z), z), a.n.plus(b.n).unit_or(kit.UP)))
+}
+/// A facet, or smaller ones where the edge of path or water runs through it.
+priv fn fine(mut m: kit.Mesh, l: Land, a: Corner, b: Corner, c: Corner, deep: u32) {
+    if deep >= 2 { facet(mut m, l, a, b, c) ; return }
+    let next = deep + 1
+    match (halved(l, a, b, deep), halved(l, b, c, deep), halved(l, c, a, deep)) {
+        (.Some(p), .Some(q), .Some(r)) => { fine(mut m, l, a, p, r, next) ; fine(mut m, l, p, b, q, next) ; fine(mut m, l, r, q, c, next) ; fine(mut m, l, p, q, r, next) }
+        (.Some(p), .Some(q), .None) => { fine(mut m, l, p, b, q, next) ; fine(mut m, l, a, p, q, next) ; fine(mut m, l, a, q, c, next) }
+        (.Some(p), .None, .Some(r)) => { fine(mut m, l, a, p, r, next) ; fine(mut m, l, p, b, c, next) ; fine(mut m, l, p, c, r, next) }
+        (.None, .Some(q), .Some(r)) => { fine(mut m, l, r, q, c, next) ; fine(mut m, l, a, b, q, next) ; fine(mut m, l, a, q, r, next) }
+        (.Some(p), .None, .None) => { fine(mut m, l, a, p, c, next) ; fine(mut m, l, p, b, c, next) }
+        (.None, .Some(q), .None) => { fine(mut m, l, a, b, q, next) ; fine(mut m, l, a, q, c, next) }
+        (.None, .None, .Some(r)) => { fine(mut m, l, a, b, r, next) ; fine(mut m, l, r, b, c, next) }
+        (.None, .None, .None) => facet(mut m, l, a, b, c)
+    }
+}
+/// Where the edge of the path crosses an edge of the ground. The same to the bit from both sides of it.
+priv fn crossing(l: Land, a: Corner, b: Corner, off_a: f32, off_b: f32) -> Corner {
+    if a.at.x > b.at.x || a.at.x == b.at.x && a.at.z > b.at.z { return crossing(l, b, a, off_b, off_a) }
+    let k = (off_a / (off_a - off_b)).clamp(0.02, 0.98)
+    l.corner(a.at.mix(b.at, k), a.n.mix(b.n, k).unit_or(kit.UP))
+}
+/// A facet of the ground, cut in two where the path ends in it.
+priv fn facet(mut m: kit.Mesh, l: Land, a: Corner, b: Corner, c: Corner) {
+    let flat = b.at.minus(a.at).cross(c.at.minus(a.at)).unit()
+    if flat == (kit.Vec3 {}) { return }
+    let (u, v, w) = (a.off, b.off, c.off)
+    let outside = (if u > 0.0 { 1u32 } else { 0 }) + (if v > 0.0 { 1u32 } else { 0 }) + (if w > 0.0 { 1u32 } else { 0 })
+    if outside == 0 || outside == 3 { colored(mut m, l, flat, a, b, c, outside == 0) ; return }
+    // turned so that the first corner is the one alone on its side
+    let alone = outside == 1
+    if (v > 0.0) == alone && (u > 0.0) != alone { split(mut m, l, flat, b, c, a, v, w, u) }
+    else if (w > 0.0) == alone && (u > 0.0) != alone { split(mut m, l, flat, c, a, b, w, u, v) }
+    else { split(mut m, l, flat, a, b, c, u, v, w) }
+}
+/// `a` lies on one side of the path's edge, `b` and `c` on the other.
+priv fn split(mut m: kit.Mesh, l: Land, flat: kit.Vec3, a: Corner, b: Corner, c: Corner, u: f32, v: f32, w: f32) {
+    let (p, q) = (crossing(l, a, b, u, v), crossing(l, a, c, u, w))
+    colored(mut m, l, flat, a, p, q, u <= 0.0)
+    colored(mut m, l, flat, p, b, c, u > 0.0)
+    colored(mut m, l, flat, p, c, q, u > 0.0)
+}
+/// Each corner in the colour of its own place, so that moss runs into grass and grass into earth. The path is lit quite softly, the rest
+/// keeps a hint of its facets.
+priv fn colored(mut m: kit.Mesh, l: Land, flat: kit.Vec3, a: Corner, b: Corner, c: Corner, on_path: bool) {
+    let keeps = if on_path { 0.24f32 } else { 0.30 }
+    let middle = a.at.plus(b.at).plus(c.at)
+    let tone = if on_path { 0.93 + 0.14 * patchy(middle.x, middle.z, 0.31, 37) } else { 0.98 + 0.04 * patchy(middle.x, middle.z, 0.31, 37) }
+    let ids: [u32; 3] = [0, 0, 0]
+    let i = 0u64
+    for p in [a, b, c] {
+        let light = if on_path { ground_light(l, p.at.x, p.at.z, p.n.y, true) } else { p.light }
+        ids[i] = m.painted(p.at, p.n.mix(flat, keeps).unit_or(flat), light.times(tone))
+        i += 1
+    }
+    m.join(ids[0], ids[1], ids[2])
+}
+priv fn between(a: u32, b: u32, k: f32) -> kit.Vec3 { kit.rgb(a).mix(kit.rgb(b), k).light() }
+fn ground_light(l: Land, x: f32, z: f32, up: f32, on_path: bool) -> kit.Vec3 {
+    let (path, stream) = (nearest(l.path, x, z), nearest(l.stream, x, z))
+    let c = cover(x, z, path, stream)
+    let (slow, quick) = (patchy(x, z, 6.0, 11), patchy(x, z, 0.9, 12))
+    let light = between(0x4C6C34, 0x8EA24A, slow * 0.75 + quick * 0.25)
+    light = light.mix(between(0x8A9A46, 0xB0AE58, slow * 0.5 + quick * 0.5), c.meadow * 0.85)
+    light = light.mix(between(0x443B29, 0x6C5C3C, slow * 0.35 + quick * 0.65), c.needles * 0.72)
+    light = light.mix(between(0x7F7038, 0xA08A44, quick), c.litter * 0.6)
+    light = light.mix(between(0x55702C, 0x8CA443, slow * 0.4 + quick * 0.6), c.moss * 0.9)
+    // bare earth shows where the ground is steep
+    light = light.mix(between(0x5E4A34, 0x7C6246, quick), soft(0.80, 0.66, up) * soft(1.9, 0.9, off_water(stream, x, z)).max(0.35) * 0.85)
+    // beside the path the grass is trodden, and earth lies on it here and there
+    let off = off_path(path, x, z)
+    let earth = between(0x856B4C, 0xB69B72, 0.20 + slow * 0.40 + quick * 0.30)
+    light = light.times(1.0 - 0.16 * soft(1.0, 0.1, off))
+    light = light.mix(earth.times(0.82), soft(0.55, 0.0, off) * (0.25 + 0.75 * soft(0.35, 0.65, patchy(x, z, 0.42, 33))))
+    // trodden pale in its middle, damp and dark where feet have worn two ruts, crumbled at its edge
+    if on_path {
+        let rut = soft(0.16, 0.36, path.far) * soft(0.70, 0.46, path.far) * soft(0.20, 0.55, patchy(x, z, 2.3, 34))
+        light = earth.mix(kit.rgb(0x5C4933).light(), 0.55 * rut).times(1.0 + 0.10 * soft(0.25, 0.05, path.far) - 0.14 * soft(-0.25, 0.0, off))
+    }
+    // the shore is wet and dark first, then gravel under the water
+    let dry = off_water(stream, x, z)
+    light = light.mix(between(0x3C382C, 0x5C5442, quick), soft(1.05 + 0.5 * (slow - 0.5), 0.25, dry) * 0.92)
+    light = light.mix(between(0x55564C, 0x8E8874, quick), soft(0.02, -0.12, dry))
+    // mottled as grass is, so that one doesn't see where the blades end
+    let mottle = if on_path { 0.10f32 } else { 0.30 }
+    light.times(1.0 - mottle * 0.5 + mottle * patchy(x, z, 0.45, 13))
+}
+
+priv const HILL: f32 = 8.0
+priv fn hill_corner(l: Land, i: u32, k: u32) -> kit.Vec3 {
+    let (x, z) = (-WIDE + i.to_f32() * HILL, -WIDE + k.to_f32() * HILL)
+    let out = x.abs().max(z.abs())
+    if out > HALF + 10.0 {
+        let (dx, dz) = (3.0 * (patchy(x, z, 5.0, 21) - 0.5), 3.0 * (patchy(x, z, 5.0, 22) - 0.5))
+        x += dx
+        z += dz
+    }
+    kit.vec3(x, l.height(x, z) - 0.7 * soft(HALF + 8.0, HALF - 2.0, out), z)
+}
+/// The hills behind all that is walked, in large facets, one of four sides. They begin under the edge of the ground.
+priv fn hills_around(l: Land, side: u32) -> kit.Mesh {
+    let m = kit.Mesh.new()
+    let step = HILL
+    let first = -WIDE
+    let n = (WIDE * 2.0 / step).to_u32()
+    for i in 0..n {
+        for k in 0..n {
+            let (x, z) = (first + (i.to_f32() + 0.5) * step, first + (k.to_f32() + 0.5) * step)
+            let out = x.abs().max(z.abs())
+            if out < HALF - 4.0 { continue }
+            let which = if x.abs() > z.abs() { if x > 0.0 { 0u32 } else { 1 } } else if z > 0.0 { 2 } else { 3 }
+            if which != side { continue }
+            let (a, b, c, d) = (hill_corner(l, i, k), hill_corner(l, i, k + 1), hill_corner(l, i + 1, k + 1), hill_corner(l, i + 1, k))
+            for (p, q, r) in [(a, b, c), (a, c, d)] {
+                let normal = q.minus(p).cross(r.minus(p)).unit_or(kit.UP)
+                let light = between(0x46602F, 0x72863F, patchy(x, z, 9.0, 23))
+                let (e, f, g) = (m.painted(p, normal, light), m.painted(q, normal, light), m.painted(r, normal, light))
+                m.join(e, f, g)
+            }
+        }
+    }
+    m
+}
+
+/// One blade: broad, bent once, and seen from both sides. It gives back light as the ground does, so that no blade is black.
+priv fn blade(mut m: kit.Mesh, root: kit.Vec3, way: kit.Vec3, long: f32, lean: f32, wide: f32, light: kit.Vec3, cluster: u32, knee: bool) {
+    let side = kit.vec3(way.z, 0.0, -way.x).times(wide * 0.5)
+    let up = kit.UP.plus(way.times(0.35)).unit()
+    let bent = root.plus(kit.UP.times(long * 0.58)).plus(way.times(long * lean * 0.26))
+    let tip = root.plus(kit.UP.times(long * (1.0 - 0.36 * lean))).plus(way.times(long * lean * 0.85))
+    for s in [1.0f32, -1.0f32] {
+        let w = side.times(s)
+        let (p, q) = (m.painted(root.minus(w), up, light.times(0.50)), m.painted(root.plus(w), up, light.times(0.50)))
+        let t = m.painted(tip, up, light.times(1.18))
+        m.blown(p, 0.0, 0.0, cluster, 0.0)
+        m.blown(q, 0.0, 0.0, cluster, 0.0)
+        m.blown(t, 1.0, 0.9, cluster, 0.3)
+        if knee {
+            let (u, v) = (m.painted(bent.plus(w.times(0.78)), up, light.times(0.92)), m.painted(bent.minus(w.times(0.78)), up, light.times(0.92)))
+            m.blown(u, 0.42, 0.3, cluster, 0.0)
+            m.blown(v, 0.42, 0.3, cluster, 0.0)
+            m.join(p, q, u)
+            m.join(p, u, v)
+            m.join(v, u, t)
+        } else { m.join(p, q, t) }
+    }
+}
+/// How large a patch of lawn is: a little larger than the squares it stands in, so that no rows show.
+const PATCH: f32 = 1.2
+
+/// A patch of what grows low, about a metre across. `far`: the same with a third of the triangles.
+fn lawn(kind: u32, far: bool) -> kit.Mesh {
+    let m = kit.Mesh.new()
+    let r = kit.dice(kind.to_u64() + 5, "lawn")
+    let (tufts, blades, high, wide): (u32, u32, f32, f32) = match kind { 0 => (16, 5, 0.33, 0.050), 1 => (12, 6, 0.50, 0.040), 2 => (13, 4, 0.17, 0.038), _ => (12, 5, 0.27, 0.046) }
+    let (low, body, dry): (u32, u32, u32) = match kind { 0 => (0x55752F, 0x86A544, 0xBDB956), 1 => (0x6F8638, 0xA3AC4C, 0xD8C46C), 2 => (0x5A6B34, 0x82924A, 0xA8874C), _ => (0x62783A, 0x90A04A, 0xC09A48) }
+    for t in 0..tufts {
+        let (a, d) = (r.range_f32(0.0, std.f32.TAU), r.unit_f32().sqrt() * PATCH * 0.56)
+        let at = kit.vec3(a.sin() * d, -0.03, a.cos() * d)
+        let own = high * r.range_f32(0.65, 1.25)
+        let tone = r.unit_f32()
+        for b in 0..blades {
+            let (yaw, lean, long) = (r.range_f32(0.0, std.f32.TAU), r.range_f32(0.15, 0.8), own * r.range_f32(0.6, 1.15))
+            let wider = r.range_f32(0.8, 1.3)
+            let pale = r.unit_f32()
+            if far && b % 3 != 0 { continue }
+            let way = kit.vec3(yaw.sin(), 0.0, yaw.cos())
+            let light = kit.rgb(low).mix(kit.rgb(body), 0.35 + 0.65 * tone).mix(kit.rgb(dry), pale * pale * 0.7).light()
+            blade(mut m, at.plus(way.times(own * 0.10)), way, long, lean, wide * wider * (if far { 2.2 } else { 1.0 }) * (0.7 + high), light, t * 7 + b, !far)
+        }
+        // the meadow has flowers: one stalk with five petals round it
+        if kind == 1 && t % 2 == 0 && !far {
+            let color = [0xF0E8CEu32, 0x9A78CC, 0xF2B93A, 0xF0E8CE, 0xD9709A][(t / 2 % 5).to_u64()]
+            let way = kit.vec3((a * 3.0).sin(), 0.0, (a * 3.0).cos())
+            let top = at.plus(kit.UP.times(own * 1.18)).plus(way.times(0.05))
+            blade(mut m, at, way, own * 1.2, 0.08, 0.012, kit.rgb(0x6F8638).light(), t * 7 + 6, false)
+            petals(mut m, top, way, 0.040, kit.rgb(color).light(), t * 7 + 6)
+        }
+    }
+    m
+}
+/// Fallen leaves, a metre across.
+fn fallen() -> kit.Mesh {
+    let m = kit.Mesh.new()
+    let r = kit.dice(31, "fallen")
+    for i in 0..17u32 {
+        let (a, d, turn, long) = (r.range_f32(0.0, std.f32.TAU), r.unit_f32().sqrt() * 0.75, r.range_f32(0.0, std.f32.TAU), r.range_f32(0.075, 0.125))
+        lying(mut m, kit.vec3(a.sin() * d, 0.022 + 0.012 * r.unit_f32(), a.cos() * d), turn, long, kit.rgb([0xC98A32u32, 0xE0B83E, 0xA8642C, 0xD9A23A, 0xB99A3C][(i % 5).to_u64()]).light())
+    }
+    m
+}
+/// What lies under pines: needles in small sheaves, twigs, and cones.
+fn needles() -> kit.Mesh {
+    let m = kit.Mesh.new()
+    let r = kit.dice(32, "needles")
+    for i in 0..34u32 {
+        let (a, d, turn, long) = (r.range_f32(0.0, std.f32.TAU), r.unit_f32().sqrt() * 0.75, r.range_f32(0.0, std.f32.TAU), r.range_f32(0.09, 0.20))
+        let color = kit.rgb(0x6A4A30).mix(kit.rgb(0xB98A54), r.unit_f32())
+        let at = kit.vec3(a.sin() * d, 0.018 + 0.014 * r.unit_f32(), a.cos() * d)
+        for k in 0..(if i % 3 == 0 { 3u32 } else { 1 }) { let yaw = turn + k.to_f32() * 0.5 ; twig(mut m, at, kit.vec3(yaw.sin(), 0.0, yaw.cos()), long, color.light()) }
+    }
+    for i in 0..2u32 { let a = 2.0 + i.to_f32() * 2.7 ; cone(mut m, kit.vec3(a.sin() * 0.45, 0.03, a.cos() * 0.45), a * 1.7) }
+    m
+}
+priv fn cone(mut m: kit.Mesh, at: kit.Vec3, yaw: f32) {
+    let way = kit.vec3(yaw.sin(), 0.0, yaw.cos())
+    let side = kit.vec3(way.z, 0.0, -way.x)
+    let ring: Vec<kit.Vec3> = []
+    for k in 0..5u32 { let a = k.to_f32() * std.f32.TAU / 5.0 ; ring.push(at.plus(side.times(a.cos() * 0.032)).plus(kit.UP.times(a.sin() * 0.032))) }
+    let (tail, tip) = (at.minus(way.times(0.03)), at.plus(way.times(0.075)))
+    for k in 0..5u64 {
+        let (p, q) = (ring[k], ring[(k + 1) % 5])
+        for (a, b, c, tone) in [(p, tip, q, 1.0f32), (p, q, tail, 0.7)] {
+            // whichever way round it lies, its front looks out
+            let n = b.minus(a).cross(c.minus(a)).unit_or(kit.UP)
+            let out = a.plus(b).plus(c).times(1.0 / 3.0).minus(at).dot(n) > 0.0
+            let n = if out { n } else { n.times(-1.0) }
+            let light = kit.rgb(0x8A5E3A).light().times(tone * (0.85 + 0.15 * (k % 2).to_f32()))
+            let (e, f, g) = (m.painted(a, n, light), m.painted(b, n, light), m.painted(c, n, light))
+            if out { m.join(e, f, g) } else { m.join(e, g, f) }
+        }
+    }
+}
+/// Low cushions, olive, a hand high at most.
+fn moss() -> kit.Mesh {
+    let m = kit.Mesh.new()
+    let r = kit.dice(34, "moss")
+    for _ in 0..7u32 {
+        let (a, d, wide) = (r.range_f32(0.0, std.f32.TAU), r.unit_f32().sqrt() * 0.62, r.range_f32(0.10, 0.27))
+        let color = kit.rgb(0x5C6E30).mix(kit.rgb(0x93A048), r.unit_f32())
+        dome(mut m, kit.vec3(a.sin() * d, -0.045, a.cos() * d), wide, wide * r.range_f32(0.34, 0.50), 7, a, color.light(), color.light().times(0.72))
+    }
+    m
+}
+/// A flat dome of two rings of facets.
+priv fn dome(mut m: kit.Mesh, at: kit.Vec3, wide: f32, high: f32, sides: u32, turn: f32, light: kit.Vec3, low: kit.Vec3) {
+    let (outer, inner): (Vec<kit.Vec3>, Vec<kit.Vec3>) = ([], [])
+    for k in 0..sides {
+        let a = turn + k.to_f32() * std.f32.TAU / sides.to_f32()
+        let w = wide * (0.82 + 0.36 * (a * 2.7 + turn).sin().abs())
+        let way = kit.vec3(a.sin(), 0.0, a.cos())
+        outer.push(at.plus(way.times(w)))
+        inner.push(at.plus(way.times(w * 0.55)).plus(kit.UP.times(high * (0.75 + 0.2 * (a * 3.1).cos()))))
+    }
+    let top = at.plus(kit.UP.times(high))
+    for k in 0..sides.to_u64() {
+        let n = (k + 1) % sides.to_u64()
+        let tone = 0.90 + 0.20 * (k % 3).to_f32() * 0.5
+        colored_facet(mut m, outer[k], outer[n], inner[n], low.times(tone))
+        colored_facet(mut m, outer[k], inner[n], inner[k], low.mix(light, 0.5).times(tone))
+        colored_facet(mut m, inner[k], inner[n], top, light.times(tone))
+    }
+}
+priv fn colored_facet(mut m: kit.Mesh, a: kit.Vec3, b: kit.Vec3, c: kit.Vec3, light: kit.Vec3) {
+    let normal = b.minus(a).cross(c.minus(a)).unit_or(kit.UP)
+    let (i, j, k) = (m.painted(a, normal, light), m.painted(b, normal, light), m.painted(c, normal, light))
+    m.join(i, j, k)
+}
+/// Earth heaped round the foot of a trunk, with moss, duff and a little grass. Its size is 1 where the trunk's radius is about a half.
+fn foot() -> kit.Mesh {
+    let m = kit.Mesh.new()
+    let r = kit.dice(35, "foot")
+    let sides = 11u32
+    let rings: Vec<Vec<kit.Vec3>> = []
+    for (wide, high) in [(0.30f32, 0.26f32), (0.70, 0.13), (1.02, 0.01), (1.42, -0.24)] {
+        let ring: Vec<kit.Vec3> = []
+        for k in 0..sides {
+            let a = k.to_f32() * std.f32.TAU / sides.to_f32()
+            // it runs out along the roots
+            let w = wide * (1.0 + 0.22 * (a * 5.0 + 0.6).sin() + r.range_f32(-0.07, 0.07))
+            ring.push(kit.vec3(a.sin() * w, high * r.range_f32(0.8, 1.2), a.cos() * w))
+        }
+        rings.push(ring)
+    }
+    for q in 0..3u64 {
+        for k in 0..sides.to_u64() {
+            let n = (k + 1) % sides.to_u64()
+            let mossy = r.unit_f32() < [0.70f32, 0.65, 0.60][q]
+            let light = if mossy { between(0x55662E, 0x87953F, r.unit_f32()) } else { between(0x57482F, 0x75603F, r.unit_f32()) }
+            colored_facet(mut m, rings[q + 1][k], rings[q + 1][n], rings[q][n], light.times(0.92))
+            colored_facet(mut m, rings[q + 1][k], rings[q][n], rings[q][k], light)
+        }
+    }
+    for t in 0..24u32 {
+        let (a, d) = (r.range_f32(0.0, std.f32.TAU), r.range_f32(0.55, 1.20))
+        let at = kit.vec3(a.sin() * d, 0.0, a.cos() * d)
+        for b in 0..3u32 {
+            let yaw = r.range_f32(0.0, std.f32.TAU)
+            blade(mut m, at, kit.vec3(yaw.sin(), 0.0, yaw.cos()), r.range_f32(0.12, 0.34), r.range_f32(0.2, 0.8), 0.045, between(0x5A7432, 0x98A84A, r.unit_f32()), t * 4 + b, false)
+        }
+        if t % 2 == 0 { lying(mut m, kit.vec3((a + 0.4).sin() * d, 0.09, (a + 0.4).cos() * d), a * 4.0, 0.11, kit.rgb([0xC98A32u32, 0xA8642C, 0xB99A3C][(t % 3).to_u64()]).light()) }
+    }
+    m
+}
+/// Sedge and reeds for the edge of the water.
+fn reeds() -> kit.Mesh {
+    let m = kit.Mesh.new()
+    let r = kit.dice(36, "reeds")
+    for t in 0..22u32 {
+        let (a, d, yaw) = (r.range_f32(0.0, std.f32.TAU), r.unit_f32() * 0.30, r.range_f32(0.0, std.f32.TAU))
+        let way = kit.vec3(yaw.sin(), 0.0, yaw.cos())
+        blade(mut m, kit.vec3(a.sin() * d, -0.05, a.cos() * d), way, r.range_f32(0.35, 0.92), r.range_f32(0.10, 0.65), r.range_f32(0.030, 0.048), between(0x566C30, 0xA8A450, r.unit_f32()), t, true)
+    }
+    m
+}
+/// A rosette of broad leaves that arch over, as dock and lily leaves do.
+fn broad() -> kit.Mesh {
+    let m = kit.Mesh.new()
+    let r = kit.dice(37, "broad")
+    for t in 0..9u32 {
+        let (yaw, long, rise) = (t.to_f32() * 2.39996 + r.range_f32(-0.2, 0.2), r.range_f32(0.20, 0.36), r.range_f32(0.45, 1.05))
+        let way = kit.vec3(yaw.sin(), 0.0, yaw.cos())
+        let side = kit.vec3(way.z, 0.0, -way.x)
+        let root = way.times(0.03)
+        let middle = root.plus(way.times(long * 0.55)).plus(kit.UP.times(long * rise * 0.75))
+        let tip = root.plus(way.times(long * 1.15)).plus(kit.UP.times(long * rise * 0.48))
+        let half = side.times(long * r.range_f32(0.20, 0.27))
+        let light = between(0x44682F, 0x86A648, r.unit_f32())
+        for (e, tone) in [(middle.plus(half).plus(kit.UP.times(0.02)), 1.06f32), (middle.minus(half).plus(kit.UP.times(0.02)), 0.84)] {
+            for (a, b, c) in [(root, e, middle), (middle, e, tip)] {
+                for back in [false, true] {
+                    let up = kit.UP.plus(way.times(0.3)).unit()
+                    let (p, q, w) = (m.painted(a, up, light.times(if a == root { 0.5 } else { tone })), m.painted(b, up, light.times(tone)), m.painted(c, up, light.times(tone * 1.05)))
+                    for (n, at) in [(p, a), (q, b), (w, c)] { let k = (at.minus(root).length() / (long * 1.2)).min(1.0) ; m.blown(n, k * k, k * 0.8, t, 0.0) }
+                    if back { m.join(p, w, q) } else { m.join(p, q, w) }
+                }
+            }
+        }
+    }
+    m
+}
+/// Undergrowth for further off: a low dark mass with a ragged outline.
+fn scrub() -> kit.Mesh {
+    let m = kit.Mesh.new()
+    let r = kit.dice(38, "scrub")
+    for (x, z, wide, high) in [(0.0f32, 0.0f32, 0.72f32, 0.62f32), (0.62, 0.22, 0.52, 0.42), (-0.55, 0.30, 0.55, 0.48)] {
+        dome(mut m, kit.vec3(x, -0.12, z), wide, high, 7, x * 5.0, between(0x506B32, 0x7F9544, r.unit_f32()), between(0x2C3F22, 0x44592C, r.unit_f32()))
+    }
+    for t in 0..34u32 {
+        let (a, d) = (r.range_f32(0.0, std.f32.TAU), r.unit_f32().sqrt() * 0.95)
+        let way = kit.vec3(a.sin(), 0.0, a.cos())
+        let high = 0.52 * (1.0 - d * d * 0.8)
+        blade(mut m, kit.vec3(way.x * d * 1.15, high * 0.55, way.z * d * 0.8), way, r.range_f32(0.22, 0.42), r.range_f32(0.3, 0.9), r.range_f32(0.09, 0.15), between(0x4C6A30, 0x9CAA4E, r.unit_f32()), t, false)
+    }
+    m
+}
+/// A wake: a short arc round +x, a metre from its middle, broad in its middle and running out to nothing at both ends.
+fn ring() -> kit.Mesh {
+    let m = kit.Mesh.new()
+    let light = kit.vec3(1.0, 1.0, 1.0)
+    let parts = 9u32
+    let reach = 1.05f32
+    for k in 0..parts {
+        let (u, v) = (k.to_f32() / parts.to_f32() * 2.0 - 1.0, (k + 1).to_f32() / parts.to_f32() * 2.0 - 1.0)
+        let (a, b) = (u * reach, v * reach)
+        let (p, q) = (kit.vec3(a.cos(), 0.0, a.sin()), kit.vec3(b.cos(), 0.0, b.sin()))
+        let (inner_p, inner_q) = (0.996 - 0.052 * (1.0 - u * u), 0.996 - 0.052 * (1.0 - v * v))
+        let (i, j, n, o) = (m.painted(p, kit.UP, light), m.painted(q, kit.UP, light), m.painted(q.times(inner_q), kit.UP, light), m.painted(p.times(inner_p), kit.UP, light))
+        // seen from above
+        m.join(i, n, j)
+        m.join(i, o, n)
+    }
+    m
+}
+/// Broad and worn flat, with bevelled edges, and moss on one side.
+fn slab() -> kit.Mesh {
+    let m = kit.Mesh.new()
+    let sides = 9u64
+    let (top, rim, low): (Vec<kit.Vec3>, Vec<kit.Vec3>, Vec<kit.Vec3>) = ([], [], [])
+    for k in 0..sides {
+        let a = k.to_f32() * std.f32.TAU / sides.to_f32()
+        let w = 0.50 + 0.055 * (a * 2.0 + 0.7).sin() + 0.04 * (a * 5.0).cos()
+        let way = kit.vec3(a.sin(), 0.0, a.cos())
+        top.push(way.times(w * 0.84).plus(kit.UP.times(0.012 * (a * 3.0).sin())))
+        rim.push(way.times(w).plus(kit.UP.times(-0.055)))
+        low.push(way.times(w * 1.08).plus(kit.UP.times(-0.62)))
+    }
+    for k in 0..sides {
+        let n = (k + 1) % sides
+        let tone = 0.92 + 0.08 * (k % 3).to_f32()
+        let stone = kit.rgb(0x8C8370).light().times(tone)
+        let green = kit.rgb(0x7A8542).light().times(tone)
+        colored_facet(mut m, top[k], top[n], kit.vec3(0.03, 0.006, -0.02), stone.times(1.12))
+        let edge = if k < 3 { green } else { stone }
+        colored_facet(mut m, rim[k], rim[n], top[n], edge)
+        colored_facet(mut m, rim[k], top[n], top[k], edge)
+        // wet and dark where the water reaches
+        colored_facet(mut m, low[k], low[n], rim[n], stone.times(0.45))
+        colored_facet(mut m, low[k], rim[n], rim[k], stone.times(0.45))
+    }
+    m
+}
+/// A thin pale lens that drifts with the water, along x.
+priv fn streak() -> kit.Mesh {
+    let m = kit.Mesh.new()
+    let light = kit.rgb(0xDCE6DA).light()
+    let up = kit.UP
+    let (a, b) = (m.painted(kit.vec3(-0.5, 0.0, 0.0), up, light), m.painted(kit.vec3(0.5, 0.0, 0.0), up, light))
+    let (c, d) = (m.painted(kit.vec3(-0.1, 0.0, 0.5), up, light), m.painted(kit.vec3(0.1, 0.0, -0.5), up, light))
+    m.join(a, c, b)
+    m.join(a, b, d)
+    m
+}
+/// Short grass for the edge of the path: a long narrow patch, along x.
+priv fn hem() -> kit.Mesh {
+    let m = kit.Mesh.new()
+    let r = kit.dice(33, "hem")
+    for t in 0..11u32 {
+        let at = kit.vec3(r.range_f32(-0.5, 0.5), -0.03, r.range_f32(-0.17, 0.17))
+        let (own, tone) = (r.range_f32(0.09, 0.22), r.unit_f32())
+        for b in 0..4u32 {
+            let (yaw, lean, long) = (r.range_f32(0.0, std.f32.TAU), r.range_f32(0.2, 0.9), own * r.range_f32(0.7, 1.15))
+            let way = kit.vec3(yaw.sin(), 0.0, yaw.cos())
+            let light = kit.rgb(0x5A7832).mix(kit.rgb(0x93AC4A), 0.3 + 0.7 * tone).mix(kit.rgb(0xBDB45A), 0.4 * r.unit_f32()).light()
+            blade(mut m, at.plus(way.times(own * 0.12)), way, long, lean, 0.032, light, t * 5 + b, false)
+        }
+    }
+    m
+}
+priv fn petals(mut m: kit.Mesh, at: kit.Vec3, way: kit.Vec3, wide: f32, light: kit.Vec3, cluster: u32) {
+    let face = kit.UP.plus(way.times(0.5)).unit()
+    let right = face.cross(way).unit_or(kit.RIGHT)
+    let ahead = right.cross(face)
+    let middle = kit.rgb(0xE8A92E).light()
+    let corners: Vec<kit.Vec3> = []
+    for k in 0..5u32 { let a = k.to_f32() * std.f32.TAU / 5.0 ; corners.push(at.plus(right.times(a.cos() * wide)).plus(ahead.times(a.sin() * wide)).plus(face.times(0.012))) }
+    for k in 0..5u64 {
+        for s in [false, true] {
+            let (p, q) = if s { (corners[k], corners[(k + 1) % 5]) } else { (corners[(k + 1) % 5], corners[k]) }
+            let (a, b, c) = (m.painted(at, kit.UP, middle), m.painted(p, kit.UP, light), m.painted(q, kit.UP, light))
+            for i in [a, b, c] { m.blown(i, 1.0, 0.75, cluster, 0.0) }
+            m.join(a, b, c)
+        }
+    }
+}
+/// A needle or a thin twig on the ground.
+priv fn twig(mut m: kit.Mesh, at: kit.Vec3, way: kit.Vec3, long: f32, light: kit.Vec3) {
+    let side = kit.vec3(way.z, 0.0, -way.x).times(0.007)
+    let (a, b, c) = (m.painted(at.minus(side), kit.UP, light), m.painted(at.plus(side), kit.UP, light), m.painted(at.plus(way.times(long)).plus(kit.UP.times(0.012)), kit.UP, light))
+    // seen from above
+    m.join(a, c, b)
+}
+/// A leaf that lies there, folded along its rib.
+priv fn lying(mut m: kit.Mesh, at: kit.Vec3, yaw: f32, long: f32, light: kit.Vec3) {
+    let way = kit.vec3(yaw.sin(), 0.0, yaw.cos())
+    let side = kit.vec3(way.z, 0.0, -way.x).times(long * 0.36)
+    let (tail, tip) = (at.minus(way.times(long * 0.5)), at.plus(way.times(long * 0.5)))
+    for (s, k) in [(1.0f32, 1.05f32), (-1.0, 0.86)] {
+        let edge = at.plus(side.times(s)).plus(kit.UP.times(0.014))
+        let n = if s > 0.0 { edge.minus(tail).cross(tip.minus(tail)) } else { tip.minus(tail).cross(edge.minus(tail)) }
+        let n = n.unit_or(kit.UP)
+        let up = if n.y < 0.0 { n.times(-1.0) } else { n }
+        let (a, b, c) = (m.painted(tail, up, light.times(k)), m.painted(edge, up, light.times(k)), m.painted(tip, up, light.times(k)))
+        // seen from above, on both sides of the rib
+        if s > 0.0 { m.join(a, c, b) } else { m.join(a, b, c) }
+    }
+}
+/// A leaf in the air, its middle at 0, from both sides.
+priv fn fallen_leaf(long: f32, wide: f32, color: kit.Color) -> kit.Mesh {
+    let m = kit.Mesh.new()
+    let (tail, tip) = (kit.vec3(0.0, 0.0, long * 0.5), kit.vec3(0.0, 0.0, -long * 0.5))
+    let (left, right) = (kit.vec3(-long * wide * 0.5, long * 0.16, 0.0), kit.vec3(long * wide * 0.5, long * 0.16, 0.0))
+    for (a, b, c, k) in [(tail, tip, left, 1.0f32), (tail, left, tip, 0.8), (tail, right, tip, 1.12), (tail, tip, right, 0.85)] {
+        let normal = b.minus(a).cross(c.minus(a)).unit_or(kit.UP)
+        let light = color.light().times(k)
+        let (i, j, l) = (m.painted(a, normal, light), m.painted(b, normal, light), m.painted(c, normal, light))
+        m.join(i, j, l)
+    }
+    m
+}
+/// Small stones, half in the ground.
+fn pebbles() -> kit.Mesh {
+    let m = kit.Mesh.new()
+    let r = kit.dice(9, "pebbles")
+    for _ in 0..7u32 {
+        let (a, d) = (r.range_f32(0.0, std.f32.TAU), r.unit_f32().sqrt() * 0.62)
+        let (wide, high, turn) = (r.range_f32(0.030, 0.085), r.range_f32(0.26, 0.44), r.range_f32(0.0, 1.2))
+        let at = kit.vec3(a.sin() * d, 0.0, a.cos() * d)
+        let color = kit.rgb(0x5E594F).mix(kit.rgb(0x8E8470), r.unit_f32())
+        let ring: Vec<kit.Vec3> = []
+        for k in 0..5u32 { let b = turn + k.to_f32() * std.f32.TAU / 5.0 ; let w = wide * (0.8 + 0.4 * (b * 2.3).sin().abs()) ; ring.push(at.plus(kit.vec3(b.sin() * w, 0.0, b.cos() * w))) }
+        let top = at.plus(kit.vec3(wide * 0.2, wide * high, -wide * 0.1))
+        for k in 0..5u64 {
+            let (p, q) = (ring[k].plus(kit.UP.times(-0.02)), ring[(k + 1) % 5].plus(kit.UP.times(-0.02)))
+            let normal = q.minus(p).cross(top.minus(p)).unit_or(kit.UP)
+            let light = color.light().times(0.9 + 0.2 * (k % 2).to_f32())
+            let (e, f, g) = (m.painted(p, normal, light), m.painted(q, normal, light), m.painted(top, normal, light))
+            m.join(e, f, g)
+        }
+    }
+    m
+}

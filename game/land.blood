@@ -1,0 +1,236 @@
+/// The ground of the wood as numbers: the path, the stream, how high it is at every place, and what it is covered with. Everything
+/// else asks here: the walker, the trees, the grass and the triangles of the ground itself.
+///
+/// x is east, -z is north, metres. The water stands at 0 everywhere, so the ground is above it but in the bed of the stream.
+namespace game
+
+/// Half the side of the square that is walked, and of the hills behind it that are only seen.
+const HALF: f32 = 78.0
+const WIDE: f32 = 174.0
+
+/// The path, once round. It begins and ends at the trailhead in the south.
+const PATH: [(f32, f32); 30] = [
+    (0.0, 60.0), (4.0, 51.0), (9.5, 43.0), (13.0, 35.0), (16.0, 26.5), (22.5, 19.5), (30.5, 14.5), (36.0, 7.5), (37.5, -2.0), (33.8, -12.0),
+    (30.0, -22.0), (26.4, -30.5), (18.5, -36.5), (8.0, -37.5), (-3.0, -34.5), (-14.0, -36.5), (-24.0, -37.5), (-34.0, -33.0), (-42.0, -26.0), (-47.0, -17.0),
+    (-47.2, -7.5), (-45.0, 2.0), (-41.5, 12.0), (-34.0, 20.5), (-26.0, 28.0), (-20.5, 36.5), (-19.5, 46.0), (-16.5, 55.0), (-10.5, 61.5), (-4.0, 63.5),
+]
+const STREAM: [(f32, f32); 12] = [
+    (120.0, -52.0), (84.0, -43.0), (62.0, -37.5), (45.0, -29.0), (30.0, -22.0), (15.0, -18.5), (1.0, -17.0), (-13.0, -10.5), (-29.0, -3.5), (-45.0, 2.0), (-66.0, 5.0), (-120.0, 16.0),
+]
+/// The places that one comes for.
+const OUTCROP: (f32, f32) = (36.5, 5.0)
+const BRIDGE: (f32, f32) = (30.0, -22.0)
+const OAK: (f32, f32) = (-4.0, -46.5)
+const BIRCHES: (f32, f32) = (-42.0, -26.0)
+const FORD: (f32, f32) = (-45.0, 2.0)
+const GIANT: (f32, f32) = (-35.3, 30.0)
+const PINES: (f32, f32) = (13.0, 32.0)
+
+/// Lines that are walked along and flowed along, a point every half metre or so.
+pub struct Land {
+    path: Line
+    stream: Line
+    /// How long the path is, once round.
+    long: f32
+}
+
+/// Points one after the other, and a circle round every eight parts of it: what lies far off needn't be looked at part by part.
+struct Line { at: Vec<kit.Vec3>, rounds: Vec<(f32, f32, f32)> }
+priv const BUNCH: u64 = 8
+priv fn line(move at: Vec<kit.Vec3>) -> Line {
+    let rounds: Vec<(f32, f32, f32)> = []
+    let first = 0u64
+    while first + 1 < at.len() {
+        let last = std.num.min(first + BUNCH, at.len() - 1)
+        let middle = at[first].mix(at[last], 0.5)
+        let far = 0.0f32
+        for i in first..=last { far = far.max(at[i].far_from(middle)) }
+        rounds.push((middle.x, middle.z, far + 0.001))
+        first = last
+    }
+    Line { at, rounds }
+}
+
+/// What is nearest on a line: how far away, where, and how far along it, 0 to 1.
+@derive(Copy)
+struct Near { far: f32, x: f32, z: f32, along: f32 }
+
+/// Rises softly from 0 at `low` to 1 at `high`; `low` may be the larger one.
+fn soft(low: f32, high: f32, x: f32) -> f32 { let k = ((x - low) / (high - low)).clamp(0.0, 1.0) ; k * k * (3.0 - 2.0 * k) }
+fn mixed(a: f32, b: f32, k: f32) -> f32 { a + (b - a) * k }
+
+priv fn flat(p: (f32, f32)) -> kit.Vec3 { kit.vec3(p.0, 0.0, p.1) }
+/// A curve through all points (Catmull and Rom).
+priv fn curve(points: [(f32, f32)], round: bool, parts: u32) -> Vec<kit.Vec3> {
+    let out: Vec<kit.Vec3> = []
+    let n = points.len()
+    let last = if round { n } else { n - 1 }
+    for i in 0..last {
+        let a = if i > 0 { flat(points[i - 1]) } else if round { flat(points[n - 1]) } else { flat(points[0]).times(2.0).minus(flat(points[1])) }
+        let (b, c) = (flat(points[i]), flat(points[(i + 1) % n]))
+        let d = if i + 2 < n || round { flat(points[(i + 2) % n]) } else { c.times(2.0).minus(b) }
+        for k in 0..parts {
+            let t = k.to_f32() / parts.to_f32()
+            let (t2, t3) = (t * t, t * t * t)
+            out.push(a.times(-0.5 * t + t2 - 0.5 * t3).plus(b.times(1.0 - 2.5 * t2 + 1.5 * t3)).plus(c.times(0.5 * t + 2.0 * t2 - 1.5 * t3)).plus(d.times(-0.5 * t2 + 0.5 * t3)))
+        }
+    }
+    out.push(if round { flat(points[0]) } else { flat(points[n - 1]) })
+    out
+}
+
+fn land() -> Land {
+    let path = curve(PATH, true, 8)
+    let long = 0.0f32
+    for i in 1..path.len() { long += path[i].far_from(path[i - 1]) }
+    Land { path: line(path), stream: line(curve(STREAM, false, 6)), long }
+}
+
+/// The nearest place of a line. The parts of a line are about equally long, so `along` counts parts.
+fn nearest(line: Line, x: f32, z: f32) -> Near {
+    let best = Near { far: 1.0e12, x: 0.0, z: 0.0, along: 0.0 }
+    let parts = line.at.len() - 1
+    // the circle that is nearest first: after it nearly all others are too far away
+    let (first, least) = (0u64, 1.0e12f32)
+    for b in 0..line.rounds.len() {
+        let (cx, cz, _) = line.rounds[b]
+        let d = (x - cx) * (x - cx) + (z - cz) * (z - cz)
+        if d < least { least = d ; first = b }
+    }
+    line.bunch(first, x, z, mut best)
+    for b in 0..line.rounds.len() {
+        if b == first { continue }
+        let (cx, cz, r) = line.rounds[b]
+        let reach = best.far.sqrt() + r
+        if (x - cx) * (x - cx) + (z - cz) * (z - cz) > reach * reach { continue }
+        line.bunch(b, x, z, mut best)
+    }
+    best.far = best.far.sqrt()
+    best.along = best.along / parts.to_f32()
+    best
+}
+/// The nearest place in one bunch, if it is nearer than `best`. While it goes on `far` is squared, and `along` counts parts.
+priv fn Line.bunch(line: Line, b: u64, x: f32, z: f32, mut best: Near) {
+    for i in b * BUNCH..std.num.min((b + 1) * BUNCH, line.at.len() - 1) {
+        let (ax, az) = (line.at[i].x, line.at[i].z)
+        let (wx, wz) = (line.at[i + 1].x - ax, line.at[i + 1].z - az)
+        let k = (((x - ax) * wx + (z - az) * wz) / (wx * wx + wz * wz).max(0.000001)).clamp(0.0, 1.0)
+        let (px, pz) = (ax + wx * k, az + wz * k)
+        let far = (x - px) * (x - px) + (z - pz) * (z - pz)
+        if far < best.far { best.far = far ; best.x = px ; best.z = pz ; best.along = i.to_f32() + k }
+    }
+}
+/// The place on the path so far along it, 0 to 1, and round again.
+fn Land.on_path(l: Land, along: f32) -> kit.Vec3 {
+    let parts = (l.path.at.len() - 1).to_f32()
+    let at = std.f32.rem_euclid(along, 1.0) * parts
+    let i = std.num.min(at.to_u64(), l.path.at.len() - 2)
+    l.path.at[i].mix(l.path.at[i + 1], at - i.to_f32())
+}
+
+/// Half the width of the path: it breathes a little.
+fn path_wide(along: f32) -> f32 { 0.82 + 0.16 * (along * 71.0).sin() + 0.09 * (along * 187.0 + 1.0).sin() }
+/// How far outside the path a place is; below 0 it is on it. Its edge is worn unevenly, as feet do it.
+fn off_path(near: Near, x: f32, z: f32) -> f32 { near.far - path_wide(near.along) - 0.30 * (patchy(x, z, 0.55, 31) - 0.5) - 0.30 * (patchy(x, z, 1.7, 32) - 0.5) }
+/// Half the width of the water: narrow under the bridge, wide and shallow at the ford.
+fn water_wide(x: f32) -> f32 { 1.25 + 0.22 * (x * 0.31).sin() + 0.12 * (x * 0.83 + 2.0).sin() + 1.25 * soft(8.0, 2.0, (x - FORD.0).abs()) }
+
+/// How far from the water a place is; below 0 it lies in it. The shore has bays and tongues of gravel.
+fn off_water(near: Near, x: f32, z: f32) -> f32 { near.far - water_wide(near.x) - 0.95 * (patchy(x, z, 1.9, 35) - 0.5) - 0.35 * (patchy(x, z, 0.7, 36) - 0.5) }
+/// Which way the water runs there, a metre long: from the north-east down to the west.
+fn Land.flow(l: Land, x: f32, z: f32) -> kit.Vec3 {
+    let line = l.stream.at
+    let i = std.num.min((nearest(l.stream, x, z).along * (line.len() - 1).to_f32()).to_u64(), line.len() - 2)
+    line[i + 1].minus(line[i]).unit_or(kit.RIGHT.times(-1.0))
+}
+/// Hills, without path and stream.
+priv fn hills(x: f32, z: f32) -> f32 {
+    let h = 2.35 + 0.95 * (x * 0.071 + 0.5).sin() * (z * 0.063 - 0.3).cos() + 0.50 * (x * 0.128 + z * 0.052 + 1.1).sin() + 0.30 * (z * 0.171 - x * 0.043).sin()
+    let (rx, rz) = (x - OUTCROP.0, z - OUTCROP.1)
+    h += 3.0 * (-(rx * rx + rz * rz) / 150.0).exp()
+    // the clearing is a shallow bowl
+    let c = ((x - OAK.0) * (x - OAK.0) + (z - OAK.1) * (z - OAK.1)).sqrt()
+    h = mixed(1.55 + 0.0022 * c * c, h, soft(13.0, 24.0, c))
+    // and behind all that is walked the land rises, so that the wood has no edge
+    let out = x.abs().max(z.abs())
+    h + 9.0 * soft(70.0, 150.0, out)
+}
+/// Down to the stream.
+priv fn valley(h: f32, far: f32, wide: f32) -> f32 {
+    if far > 12.0 { return h }
+    if far < wide { return -0.42 * (1.0 - far / wide).max(0.0).sqrt().min(1.0) - 0.03 }
+    // low and wet first, then up in a soft slope
+    let bank = mixed(-0.03, 0.62, 0.30 * soft(wide, wide + 0.5, far) + 0.70 * soft(wide + 0.25, wide + 2.1, far))
+    mixed(bank, h, soft(wide + 1.2, 12.0, far))
+}
+fn Land.height(l: Land, x: f32, z: f32) -> f32 { l.height_by(x, z, nearest(l.path, x, z), nearest(l.stream, x, z)) }
+/// The same for somebody who knows already what is nearest.
+fn Land.height_by(l: Land, x: f32, z: f32, path: Near, stream: Near) -> f32 {
+    let w = water_wide(stream.x)
+    let h = valley(hills(x, z), (off_water(stream, x, z) + w).max(0.0), w)
+    let wide = path_wide(path.along)
+    // the banks at the bridge reach a little further than the path does (below)
+    if path.far > (wide + 1.7).max(2.45) { return h }
+    // the path is level from side to side, and trodden a little into the ground
+    let s = nearest(l.stream, path.x, path.z)
+    let sw = water_wide(s.x)
+    let own = valley(hills(path.x, path.z), (off_water(s, path.x, path.z) + sw).max(0.0), sw) - 0.10 * soft(wide + 0.1, wide * 0.35, path.far)
+    // where it crosses the water the bed stays as it is
+    let level = soft(wide + 1.7, wide * 0.8, path.far) * soft(1.6, 2.8, stream.far)
+    let h = mixed(h, own, level)
+    // both banks come up to the ends of the bridge, a finger's width below its boards
+    let far = away(x, z, BRIDGE)
+    mixed(h, BRIDGE_FOOT - 0.03, soft(1.9, 2.7, far) * soft(7.5, 3.8, far) * soft(2.4, 1.2, path.far))
+}
+/// Its normal, over a step of a third of a metre.
+fn Land.slope(l: Land, x: f32, z: f32) -> kit.Vec3 {
+    let e = 0.33f32
+    kit.vec3(l.height(x - e, z) - l.height(x + e, z), 2.0 * e, l.height(x, z - e) - l.height(x, z + e)).unit_or(kit.UP)
+}
+
+/// Soft unevenness on the plane, 0 to 1, made from chance at whole places.
+@overflow(wrap)
+fn at_whole(x: i32, z: i32, which: u32) -> f32 {
+    let h = x.to_u32() * 0x9E3779B1 ^ z.to_u32() * 0x85EBCA77 ^ which * 0xC2B2AE3D
+    h = (h ^ h >> 15) * 0x2C1B3C6D
+    h = (h ^ h >> 12) * 0x297A2D39
+    (h ^ h >> 15).to_f32() / 4294967296.0
+}
+fn patchy(x: f32, z: f32, wide: f32, which: u32) -> f32 {
+    let (u, v) = (x / wide, z / wide)
+    let (i, k) = (u.floor(), v.floor())
+    let (a, b) = (soft(0.0, 1.0, u - i), soft(0.0, 1.0, v - k))
+    let (i, k) = (i.to_i32(), k.to_i32())
+    mixed(mixed(at_whole(i, k, which), at_whole(i + 1, k, which), a), mixed(at_whole(i, k + 1, which), at_whole(i + 1, k + 1, which), a), b)
+}
+
+fn away(x: f32, z: f32, from: (f32, f32)) -> f32 { ((x - from.0) * (x - from.0) + (z - from.1) * (z - from.1)).sqrt() }
+
+/// What a place is like, each from 0 to 1.
+@derive(Copy)
+struct Cover {
+    /// Trodden earth.
+    path: f32
+    /// Under pines: brown needles. In the clearing and at its edges: high grass. Damp and dark: moss.
+    needles: f32
+    meadow: f32
+    moss: f32
+    /// Gravel in the stream and at its edge.
+    wet: f32
+    /// Yellow leaves under birches and oaks.
+    litter: f32
+}
+fn cover(x: f32, z: f32, path: Near, stream: Near) -> Cover {
+    let spot = patchy(x, z, 7.0, 1)
+    let wide = path_wide(path.along)
+    let pines = soft(24.0, 10.0, away(x, z, PINES) + 6.0 * spot).max(0.75 * soft(0.62, 0.80, patchy(x, z, 23.0, 2)))
+    let meadow = soft(21.0, 12.0, away(x, z, OAK) + 5.0 * spot)
+    let birches = soft(22.0, 9.0, away(x, z, BIRCHES) + 5.0 * spot)
+    let wet = soft(0.55, 0.05, off_water(stream, x, z))
+    let damp = soft(9.0, 3.0, stream.far).max(soft(13.0, 5.0, away(x, z, OUTCROP))).max(soft(14.0, 5.0, away(x, z, GIANT)))
+    Cover {
+        path: soft(wide + 0.10, wide - 0.05, path.far) * (1.0 - wet), needles: pines * (1.0 - meadow), meadow, wet,
+        moss: (damp * soft(0.25, 0.65, patchy(x, z, 3.4, 3) + 0.2 * damp)).max(0.8 * soft(0.66, 0.80, patchy(x, z, 5.0, 4))) * (1.0 - meadow) * (1.0 - wet),
+        litter: (birches * 0.85).max(0.5 * soft(0.58, 0.78, patchy(x, z, 11.0, 5))) * (1.0 - pines) * (1.0 - 0.7 * meadow),
+    }
+}

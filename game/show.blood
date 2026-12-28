@@ -1,0 +1,496 @@
+/// Where everything stands in the wood. First the pieces that somebody put there by hand, along the path and beside it, then what grows
+/// between them: in crowds of one kind, dense at the edges, with room along the path.
+namespace game
+
+/// What stands there more than once. Its files are the models 2k (near) and 2k + 1 (far) of `about`.
+@derive(Copy)
+struct Kind {
+    /// Half its width and its height, metres, at size 1.
+    reach: f32
+    high: f32
+    /// How far its loosest twig goes in the wind.
+    sway: f32
+    /// Its trunk, as wide as somebody bumps into it. 0: one walks through.
+    trunk: f32
+    /// From here on the far file, and from here on nothing.
+    far: f32
+    gone: f32
+}
+const PINE: u32 = 0
+const OAK_TREE: u32 = 1
+const BIRCH: u32 = 2
+const FERN: u32 = 3
+const ROCK: u32 = 4
+const FERN_LOW: u32 = 5
+const PINE_SLIM: u32 = 6
+/// The old oak that lightning split, and the bridge. There is one of each.
+const SPLIT_OAK: u32 = 7
+const FOOTBRIDGE: u32 = 8
+/// The pine that fell long ago, with its root plate, and the stone where the path begins.
+const FALLEN_PINE: u32 = 9
+const WAY_STONE: u32 = 10
+/// Its trunk, as wide as somebody bumps into it: along x, z, radius.
+const GIANT_POSTS: [(f32, f32, f32); 17] = [
+    (-5.9, -1.23, 0.69), (-5.9, 0.0, 0.92), (-5.9, 1.22, 0.71), (-5.13, 0.0, 0.707), (-4.284, 0.11, 0.694), (-3.438, 0.19, 0.681), (-2.592, 0.23, 0.668), (-1.746, 0.21, 0.655), (-0.9, 0.15, 0.642), (-0.054, 0.05, 0.629), (0.792, -0.07, 0.616), (1.638, -0.16, 0.603), (2.484, -0.22, 0.59), (3.33, -0.23, 0.577), (4.176, -0.18, 0.564), (5.022, -0.09, 0.551), (5.868, 0.02, 0.538),
+]
+/// What fills the wood between the trees.
+const BUSH: u32 = 11
+const BUSH_BERRIES: u32 = 12
+const LOG: u32 = 13
+const STUMP: u32 = 14
+const MUSHROOMS: u32 = 15
+const ROCK_TALL: u32 = 16
+const ROCK_LOW: u32 = 17
+/// Four grown trees of each kind and a young one, and three flowers.
+const PINE_C: u32 = 18
+const PINE_D: u32 = 19
+const PINE_YOUNG: u32 = 20
+const OAK_B: u32 = 21
+const OAK_C: u32 = 22
+const OAK_D: u32 = 23
+const OAK_YOUNG: u32 = 24
+const BIRCH_B: u32 = 25
+const BIRCH_TWIN: u32 = 26
+const BIRCH_D: u32 = 27
+const BIRCH_YOUNG: u32 = 28
+const FLOWER: u32 = 29
+const PINES_ALL: [u32; 4] = [PINE, PINE_SLIM, PINE_C, PINE_D]
+const OAKS_ALL: [u32; 4] = [OAK_TREE, OAK_B, OAK_C, OAK_D]
+const BIRCHES_ALL: [u32; 4] = [BIRCH, BIRCH_B, BIRCH_TWIN, BIRCH_D]
+const KINDS: [Kind; 32] = [
+    Kind { reach: 2.6, high: 15.0, sway: 0.75, trunk: 0.32, far: 23.0, gone: 150.0 },
+    Kind { reach: 5.5, high: 11.0, sway: 0.48, trunk: 0.48, far: 31.0, gone: 150.0 },
+    Kind { reach: 2.4, high: 11.0, sway: 1.0, trunk: 0.18, far: 27.0, gone: 150.0 },
+    Kind { reach: 0.7, high: 0.65, sway: 0.24, trunk: 0.0, far: 9.0, gone: 32.0 },
+    Kind { reach: 1.4, high: 1.4, sway: 0.0, trunk: 1.15, far: 18.0, gone: 70.0 },
+    Kind { reach: 0.5, high: 0.4, sway: 0.18, trunk: 0.0, far: 8.0, gone: 26.0 },
+    Kind { reach: 2.2, high: 14.0, sway: 0.80, trunk: 0.28, far: 23.0, gone: 150.0 },
+    Kind { reach: 7.4, high: 13.4, sway: 0.42, trunk: 1.32, far: 48.0, gone: 200.0 },
+    Kind { reach: 3.2, high: 2.0, sway: 0.0, trunk: 0.0, far: 34.0, gone: 90.0 },
+    Kind { reach: 7.0, high: 3.3, sway: 0.0, trunk: 0.7, far: 34.0, gone: 100.0 },
+    Kind { reach: 0.4, high: 1.06, sway: 0.0, trunk: 0.36, far: 16.0, gone: 60.0 },
+    Kind { reach: 1.1, high: 1.16, sway: 0.24, trunk: 0.0, far: 17.0, gone: 62.0 },
+    Kind { reach: 0.9, high: 0.8, sway: 0.18, trunk: 0.0, far: 15.0, gone: 56.0 },
+    Kind { reach: 2.1, high: 0.58, sway: 0.0, trunk: 0.33, far: 18.0, gone: 60.0 },
+    Kind { reach: 0.8, high: 0.77, sway: 0.0, trunk: 0.45, far: 15.0, gone: 52.0 },
+    Kind { reach: 0.2, high: 0.21, sway: 0.0, trunk: 0.0, far: 6.0, gone: 22.0 },
+    Kind { reach: 2.2, high: 3.27, sway: 0.0, trunk: 1.56, far: 30.0, gone: 64.0 },
+    Kind { reach: 0.6, high: 0.45, sway: 0.0, trunk: 0.52, far: 11.0, gone: 44.0 },
+    Kind { reach: 2.1, high: 9.6, sway: 0.60, trunk: 0.225, far: 22.0, gone: 150.0 },
+    Kind { reach: 2.9, high: 17.3, sway: 0.85, trunk: 0.37, far: 23.0, gone: 150.0 },
+    Kind { reach: 1.2, high: 4.3, sway: 0.34, trunk: 0.13, far: 14.0, gone: 110.0 },
+    Kind { reach: 4.4, high: 8.7, sway: 0.42, trunk: 0.371, far: 30.0, gone: 150.0 },
+    Kind { reach: 4.8, high: 13.7, sway: 0.52, trunk: 0.49, far: 31.0, gone: 150.0 },
+    Kind { reach: 5.8, high: 9.2, sway: 0.44, trunk: 0.56, far: 31.0, gone: 150.0 },
+    Kind { reach: 1.6, high: 3.5, sway: 0.26, trunk: 0.163, far: 14.0, gone: 110.0 },
+    Kind { reach: 2.4, high: 13.6, sway: 1.1, trunk: 0.208, far: 27.0, gone: 150.0 },
+    Kind { reach: 2.4, high: 9.9, sway: 0.9, trunk: 0.24, far: 26.0, gone: 150.0 },
+    Kind { reach: 3.2, high: 11.0, sway: 1.0, trunk: 0.182, far: 27.0, gone: 150.0 },
+    Kind { reach: 1.1, high: 4.4, sway: 0.45, trunk: 0.11, far: 14.0, gone: 110.0 },
+    Kind { reach: 0.11, high: 0.49, sway: 0.12, trunk: 0.0, far: 5.0, gone: 19.0 },
+    Kind { reach: 0.11, high: 0.37, sway: 0.10, trunk: 0.0, far: 5.0, gone: 19.0 },
+    Kind { reach: 0.10, high: 0.32, sway: 0.09, trunk: 0.0, far: 5.0, gone: 19.0 },
+]
+/// The stone is painted warm in its file already; this is for tuning it.
+const STONE_TINT: kit.Color = kit.Color { r: 255, g: 255, b: 255 }
+const FILES: [str; 64] = ["pine_a.glb", "pine_a_far.glb", "oak_a.glb", "oak_a_far.glb", "birch_a.glb", "birch_a_far.glb", "fern_a.glb", "fern_a_far.glb", "rock_a.glb", "rock_a_far.glb", "fern_b.glb", "fern_b_far.glb", "pine_b.glb", "pine_b_far.glb", "split_oak.glb", "split_oak_far.glb", "bridge.glb", "bridge_far.glb", "fallen_giant.glb", "fallen_giant_far.glb", "way_stone.glb", "way_stone_far.glb", "bush_a.glb", "bush_a_far.glb", "bush_b.glb", "bush_b_far.glb", "log_a.glb", "log_a_far.glb", "stump_a.glb", "stump_a_far.glb", "mushrooms_a.glb", "mushrooms_a_far.glb", "rock_b.glb", "rock_b_far.glb", "rock_c.glb", "rock_c_far.glb", "pine_c.glb", "pine_c_far.glb", "pine_d.glb", "pine_d_far.glb", "pine_young.glb", "pine_young_far.glb", "oak_b.glb", "oak_b_far.glb", "oak_c.glb", "oak_c_far.glb", "oak_d.glb", "oak_d_far.glb", "oak_young.glb", "oak_young_far.glb", "birch_b.glb", "birch_b_far.glb", "birch_c.glb", "birch_c_far.glb", "birch_d.glb", "birch_d_far.glb", "birch_young.glb", "birch_young_far.glb", "flower_a.glb", "flower_a_far.glb", "flower_b.glb", "flower_b_far.glb", "flower_c.glb", "flower_c_far.glb"]
+
+@derive(Copy)
+struct Plant { kind: u32, at: kit.Vec3, turn: kit.Turn, size: f32, tint: kit.Color }
+/// A patch of lawn, or of small stones: an own shape.
+@derive(Copy)
+struct Patch { shape: u32, at: kit.Vec3, turn: kit.Turn, size: f32, tint: kit.Color, gone: f32 }
+
+struct Wood {
+    trees: Vec<Plant>
+    /// By squares of ten metres, so that a picture asks only those near it.
+    low: Vec<Vec<Plant>>
+    lawns: Vec<Vec<Patch>>
+    /// Undergrowth that is seen from far away, and what stands in the water: where, and how wide.
+    scrub: Vec<Patch>
+    /// How high the ground is in the middle of each square.
+    level: Vec<f32>
+    wet: Vec<(kit.Vec3, f32)>
+}
+const PLOT: f32 = 10.0
+const PLOTS: u32 = 18
+fn plot_of(v: f32) -> i32 { ((v + PLOT * PLOTS.to_f32() * 0.5) / PLOT).floor().to_i32() }
+priv fn plot(x: f32, z: f32) -> u64 {
+    let most = PLOTS.to_i32() - 1
+    (std.num.clamp(plot_of(x), 0, most).to_u32() * PLOTS + std.num.clamp(plot_of(z), 0, most).to_u32()).to_u64()
+}
+
+/// Something put there by hand: what, how many metres on along the path from `from`, how many to its right, turned by, how large.
+@derive(Copy)
+struct Set { kind: u32, on: f32, right: f32, yaw: f32, size: f32 }
+/// The twelve metres that were made first: behind the pines, where the path begins to climb.
+const SAMPLE: (f32, f32) = (16.0, 26.5)
+const SAMPLE_SETS: [Set; 13] = [
+    Set { kind: OAK_TREE, on: 9.0, right: 3.6, yaw: 0.6, size: 1.0 }, Set { kind: PINE_SLIM, on: 5.2, right: -2.7, yaw: 5.1, size: 0.90 },
+    Set { kind: BIRCH, on: 11.5, right: -2.3, yaw: 0.9, size: 1.0 }, Set { kind: BIRCH, on: 13.2, right: -3.6, yaw: 3.0, size: 0.82 },
+    Set { kind: ROCK, on: 4.6, right: 2.7, yaw: 1.2, size: 0.95 }, Set { kind: ROCK, on: 6.1, right: 2.1, yaw: 4.0, size: 0.38 },
+    Set { kind: FERN, on: 3.4, right: 1.75, yaw: 0.3, size: 1.0 }, Set { kind: FERN, on: 5.8, right: 1.5, yaw: 1.9, size: 0.8 }, Set { kind: FERN, on: 7.2, right: 2.2, yaw: 3.3, size: 1.15 },
+    Set { kind: FERN, on: 4.1, right: -1.9, yaw: 5.0, size: 0.9 }, Set { kind: FERN, on: 6.6, right: -1.8, yaw: 2.6, size: 1.1 }, Set { kind: FERN, on: 9.4, right: -1.7, yaw: 0.9, size: 0.85 },
+    Set { kind: FERN, on: 8.6, right: 1.9, yaw: 4.4, size: 0.7 },
+]
+
+/// The same for the rest of the loop: from which place of the path they are counted, and what stands there.
+const BY_HAND: [(f32, f32, Set); 24] = [
+    // the trailhead: a log where one could sit and tie one's shoes
+    (0.0, 60.0, Set { kind: LOG, on: 9.5, right: 3.3, yaw: 0.5, size: 0.95 }), (0.0, 60.0, Set { kind: BUSH_BERRIES, on: 7.2, right: 4.1, yaw: 1.0, size: 1.6 }), (0.0, 60.0, Set { kind: BUSH, on: 11.5, right: -5.2, yaw: 2.0, size: 1.7 }),
+    // the pine hall: an old stump with mushrooms round it
+    (13.0, 35.0, Set { kind: STUMP, on: 0.0, right: 2.35, yaw: 0.8, size: 1.1 }), (13.0, 35.0, Set { kind: MUSHROOMS, on: -0.75, right: 1.85, yaw: 0.2, size: 1.25 }), (13.0, 35.0, Set { kind: MUSHROOMS, on: 0.8, right: 1.75, yaw: 2.4, size: 0.95 }),
+    (13.0, 35.0, Set { kind: MUSHROOMS, on: -0.2, right: 1.62, yaw: 4.0, size: 0.7 }), (13.0, 35.0, Set { kind: LOG, on: 4.5, right: -3.6, yaw: 1.9, size: 1.0 }), (13.0, 35.0, Set { kind: MUSHROOMS, on: 3.6, right: -2.9, yaw: 1.0, size: 1.0 }),
+    // the outcrop: a gate of two tall rocks with smaller ones at their feet
+    (36.0, 7.5, Set { kind: ROCK_TALL, on: 1.6, right: 4.2, yaw: 2.0, size: 1.0 }), (36.0, 7.5, Set { kind: ROCK_TALL, on: 3.2, right: -3.5, yaw: 2.7, size: 0.86 }), (36.0, 7.5, Set { kind: ROCK, on: -2.4, right: 3.0, yaw: 1.0, size: 0.7 }),
+    (36.0, 7.5, Set { kind: ROCK_LOW, on: -0.6, right: -2.3, yaw: 2.0, size: 1.1 }), (36.0, 7.5, Set { kind: ROCK_LOW, on: 5.6, right: 2.2, yaw: 0.3, size: 0.9 }), (36.0, 7.5, Set { kind: BUSH, on: 6.6, right: -3.6, yaw: 0.9, size: 1.5 }),
+    // beside the clearing: a log to sit on, looking at the oak
+    (-3.0, -34.5, Set { kind: LOG, on: 7.0, right: 3.5, yaw: 1.05, size: 1.05 }), (-3.0, -34.5, Set { kind: BUSH_BERRIES, on: -3.4, right: -3.2, yaw: 3.0, size: 1.6 }), (-3.0, -34.5, Set { kind: ROCK_LOW, on: 3.6, right: 2.4, yaw: 1.4, size: 0.8 }),
+    // the birches and the way back
+    (-42.0, -26.0, Set { kind: STUMP, on: 3.0, right: 2.6, yaw: 2.1, size: 0.85 }), (-42.0, -26.0, Set { kind: MUSHROOMS, on: 2.3, right: 2.1, yaw: 0.4, size: 1.0 }), (-42.0, -26.0, Set { kind: LOG, on: -4.0, right: -3.5, yaw: 0.7, size: 0.85 }),
+    (-26.0, 28.0, Set { kind: MUSHROOMS, on: 1.0, right: 2.6, yaw: 1.4, size: 1.2 }), (-26.0, 28.0, Set { kind: BUSH, on: 5.0, right: 3.7, yaw: 2.9, size: 1.8 }), (-19.5, 46.0, Set { kind: STUMP, on: 0.0, right: -2.7, yaw: 5.0, size: 1.0 }),
+]
+/// A place so many metres on along the path from `along`, and so many to its right.
+fn Land.beside(l: Land, along: f32, on: f32, right: f32) -> kit.Vec3 {
+    let at = along + on / l.long
+    let p = l.on_path(at)
+    let way = l.on_path(at + 0.004).minus(l.on_path(at - 0.004)).unit_or(kit.AHEAD)
+    let (x, z) = (p.x - way.z * right, p.z + way.x * right)
+    kit.vec3(x, l.height(x, z), z)
+}
+
+/// Upright with a little lean, and turned.
+priv fn stands(yaw: f32, lean: f32, to: f32) -> kit.Turn { kit.turn_about(kit.vec3(to.sin(), 0.0, to.cos()), lean).then(kit.turn_about(kit.UP, yaw)) }
+/// Lying on the slope as it is, and turned.
+fn lies(up: kit.Vec3, yaw: f32) -> kit.Turn {
+    let axis = kit.UP.cross(up)
+    let lean = std.f32.atan2(axis.length(), up.y)
+    // both about the axes of the world: turned first, or the slope would be turned away with it
+    kit.turn_about(kit.UP, yaw).then(kit.turn_about(axis.unit_or(kit.RIGHT), lean))
+}
+
+fn wood(l: Land, seed: u64) -> (Wood, Vec<Post>) {
+    let (w, posts) = firm(l, seed)
+    w.bushes_between(l, posts, seed)
+    w.ferns_between(l, posts, seed)
+    w.lawn_between(l, posts, seed)
+    w.hem_of_the_path(l, seed)
+    w.stones_of_the_stream(l, seed)
+    w.feet_of_the_trees(l, posts, seed)
+    w.scrub_behind(l, posts, seed)
+    for s in l.stones() { w.wet.push((s, 0.56)) }
+    (w, posts)
+}
+/// All that one can bump into: trees and stones. The bridge's rails aren't here, runner.blood keeps one on the boards.
+fn firm(l: Land, seed: u64) -> (Wood, Vec<Post>) {
+    let w = Wood { trees: [], low: [], lawns: [], scrub: [], level: [], wet: [] }
+    for i in 0..PLOTS { for k in 0..PLOTS {
+        w.low.push([])
+        w.lawns.push([])
+        w.level.push(l.height((i.to_f32() + 0.5 - PLOTS.to_f32() * 0.5) * PLOT, (k.to_f32() + 0.5 - PLOTS.to_f32() * 0.5) * PLOT))
+    } }
+    let posts: Vec<Post> = []
+    let from = nearest(l.path, SAMPLE.0, SAMPLE.1).along
+    for s in SAMPLE_SETS { w.puts(mut posts, s.kind, l.beside(from, s.on, s.right), stands(s.yaw, 0.02, s.yaw * 3.0), s.size, if s.kind == ROCK { STONE_TINT } else { kit.rgb(0xFFFFFF) }) }
+    for (x, z, s) in BY_HAND {
+        let at = l.beside(nearest(l.path, x, z).along, s.on, s.right)
+        w.puts(mut posts, s.kind, at.minus(kit.UP.times(0.03)), if s.kind == LOG || s.kind == MUSHROOMS || s.kind == STUMP { lies(l.slope(at.x, at.z), s.yaw) } else { stands(s.yaw, 0.02, s.yaw * 3.0) }, s.size, kit.rgb(0xFFFFFF))
+    }
+    w.landmarks(l, mut posts)
+    w.trees_between(l, mut posts, seed)
+    w.stones_between(l, mut posts, seed)
+    w.logs_between(l, mut posts, seed)
+    (w, posts)
+}
+/// Its place in the picture, and what one bumps into.
+priv fn Wood.puts(mut w: Wood, mut posts: Vec<Post>, kind: u32, at: kit.Vec3, turn: kit.Turn, size: f32, tint: kit.Color) {
+    let k = KINDS[kind.to_u64()]
+    let plant = Plant { kind, at, turn, size, tint }
+    if k.high > 3.4 || k.reach > 2.15 { w.trees.push(plant) } else { w.low[plot(at.x, at.z)].push(plant) }
+    // a stone that is lower than a knee one steps over
+    if k.trunk <= 0.0 || k.high * size <= 0.45 { return }
+    if kind == LOG {
+        let half = turn.apply(kit.vec3(1.75 * size, 0.0, 0.0))
+        posts.push(Post { ax: at.x - half.x, az: at.z - half.z, bx: at.x + half.x, bz: at.z + half.z, radius: 0.33 * size })
+        return
+    }
+    // longer than wide: two round ones side by side, turned with it
+    let parts: Vec<(f32, f32, f32)> = if kind == FALLEN_PINE { [p for p in GIANT_POSTS] } else if kind == SPLIT_OAK { [(0.0, 0.0, 1.32), (-1.31, 0.0, 0.53), (1.3, 0.0, 0.51), (0.0, -1.23, 0.41), (0.0, 1.23, 0.43)] } else if kind == BIRCH_TWIN { [(0.146, 0.0, 0.241), (-0.161, 0.057, 0.237)] } else if kind == ROCK_TALL { [(0.0, 0.0, 1.56), (1.37, 0.19, 1.0), (-0.96, 0.81, 1.05)] } else if kind == ROCK { [(-0.48, 0.0, 0.87), (0.45, 0.0, 0.79)] } else { [(0.0, 0.0, k.trunk)] }
+    for (x, z, radius) in parts {
+        let there = at.plus(turn.apply(kit.vec3(x * size, 0.0, z * size)))
+        posts.push(post(there.x, there.z, radius * size))
+    }
+}
+priv fn Wood.landmarks(mut w: Wood, l: Land, mut posts: Vec<Post>) {
+    let white = kit.rgb(0xFFFFFF)
+    // its scar looks to the path, and so its golden half stands in the evening sun
+    w.puts(mut posts, SPLIT_OAK, kit.vec3(OAK.0, l.height(OAK.0, OAK.1) - 0.10, OAK.1), stands(std.f32.PI - 0.12, 0.0, 0.0), 1.0, white)
+    // beside the path as it fell, the torn side of its root plate towards whoever comes along, the trunk running away from there, and lying on the ground with all of its length
+    let near = nearest(l.path, GIANT.0, GIANT.1).along
+    let along = l.on_path(near + 0.012).minus(l.on_path(near - 0.012)).unit().turned(-0.08)
+    let across = kit.vec3(-along.z, 0.0, along.x)
+    let place = kit.vec3(GIANT.0, 0.0, GIANT.1)
+    let ends = [place.minus(along.times(5.0)), place.plus(along.times(5.6)), place.minus(across.times(0.8)), place.plus(across.times(0.8))]
+    let high: [f32; 4] = [l.height(ends[0].x, ends[0].z), l.height(ends[1].x, ends[1].z), l.height(ends[2].x, ends[2].z), l.height(ends[3].x, ends[3].z)]
+    let up = kit.vec3(across.x * 1.6, high[3] - high[2], across.z * 1.6).cross(kit.vec3(along.x * 10.6, high[1] - high[0], along.z * 10.6)).unit()
+    let up = if up.y < 0.0 { up.times(-1.0) } else { up }
+    w.puts(mut posts, FALLEN_PINE, place.plus(kit.UP.times((high[0] + high[1]) * 0.5 - 0.10)), lies(up, kit.yaw_of(along) + std.f32.PI * 0.5), 1.0, white)
+    let stone = l.beside(START, 4.6, 1.75)
+    w.puts(mut posts, WAY_STONE, stone, stands(kit.yaw_of(l.on_path(START).minus(stone)), 0.05, 1.0), 1.0, white)
+    // along the path, its origin on the water; its rails stop whoever comes from the side
+    let way = l.bridge_way()
+    w.puts(mut posts, FOOTBRIDGE, kit.vec3(BRIDGE.0, 0.0, BRIDGE.1), kit.turn_about(kit.UP, kit.yaw_of(way)), 1.0, white)
+    for side in [1.0f32, -1.0f32] {
+        let (x, z) = (BRIDGE.0 - way.z * 0.90 * side, BRIDGE.1 + way.x * 0.90 * side)
+        posts.push(Post { ax: x - way.x * 2.7, az: z - way.z * 2.7, bx: x + way.x * 2.7, bz: z + way.z * 2.7, radius: 0.05 })
+    }
+}
+/// Whether something so wide would stand on the path, in the water, on the bridge or in another one.
+priv fn is_free(l: Land, posts: Vec<Post>, x: f32, z: f32, radius: f32, room: f32) -> bool {
+    let (path, stream) = (nearest(l.path, x, z), nearest(l.stream, x, z))
+    if path.far < path_wide(path.along) + radius + 0.55 || stream.far < water_wide(stream.x) + radius + 0.9 { return false }
+    if away(x, z, BRIDGE) < 4.2 || away(x, z, FORD) < 3.6 { return false }
+    for p in posts { if p.off(x, z) < radius + room { return false } }
+    true
+}
+
+priv fn Wood.trees_between(mut w: Wood, l: Land, mut posts: Vec<Post>, seed: u64) {
+    let r = kit.dice(seed, "trees")
+    let cell = 2.9f32
+    let n = (2.0 * 118.0 / cell).to_u32()
+    // in an order that has nothing to do with the place, or the first rows would take all the room
+    let order: Vec<u32> = []
+    for i in 0..n * n { order.push(i) }
+    r.shuffle(mut order)
+    for i in order {
+        let (x, z) = (-118.0 + ((i % n).to_f32() + r.unit_f32()) * cell, -118.0 + ((i / n).to_f32() + r.unit_f32()) * cell)
+        let (chance, tone, size, yaw, lean, to) = (r.unit_f32(), r.unit_f32(), r.unit_f32(), r.range_f32(0.0, std.f32.TAU), r.unit_f32(), r.range_f32(0.0, std.f32.TAU))
+        let far = nearest(l.path, x, z).far
+        let out = x.abs().max(z.abs())
+        let clearing = away(x, z, OAK)
+        // room along the path, the densest a few metres behind it
+        let dense: f32 = if far < 2.2 { 0.0 } else if far < 4.5 { 0.12 } else if far < 14.0 { 0.38 } else if out < 80.0 { 0.40 } else { 0.24 }
+        if clearing < 13.5 { dense = 0.0 } else if clearing < 20.0 { dense = 0.85 }
+        // crowds and gaps
+        dense *= 0.12 + 1.35 * soft(0.38, 0.66, patchy(x, z, 12.0, 41))
+        if chance > dense { continue }
+        let (pines, birches) = (soft(24.0, 12.0, away(x, z, PINES)) + 1.1 * soft(0.55, 0.72, patchy(x, z, 26.0, 42)), 1.6 * soft(19.0, 10.0, away(x, z, BIRCHES)) + 0.8 * soft(0.60, 0.74, patchy(x, z, 17.0, 43)))
+        let near_start = soft(12.0, 5.0, away(x, z, (0.0, 58.0)))
+        let kind = if birches + near_start > pines.max(0.42) + 0.3 * tone { BIRCH } else if pines + 0.25 * tone > 0.55 { PINE } else if tone > 0.86 { BIRCH } else { OAK_TREE }
+        // four of each kind, and young ones among them; the way a tree is turned and leans says which it is
+        let which = (yaw * 100.0 + to * 37.0).to_u64() % 4
+        let young = size < 0.17
+        let kind = if kind == PINE { if young { PINE_YOUNG } else { PINES_ALL[which] } } else if kind == OAK_TREE { if young { OAK_YOUNG } else { OAKS_ALL[which] } } else if young { BIRCH_YOUNG } else { BIRCHES_ALL[which] }
+        let k = KINDS[kind.to_u64()]
+        let size = if young { 0.75 + 4.0 * size } else { 0.84 + 0.30 * size }
+        let room = if young { 0.9 } else { (if k.reach > 4.0 { 2.9f32 } else if k.reach < 2.3 { 1.35 } else { 1.7 }) * size }
+        if !is_free(l, posts, x, z, k.trunk * size, room) { continue }
+        // the young ones keep off the path, for their boughs reach down to the ground
+        if young && far < 4.4 { continue }
+        let tint = if tone < 0.5 { kit.rgb(0xFFFFFF).mix(kit.rgb(0xDCE8DC), tone * 2.0) } else { kit.rgb(0xFFFFFF).mix(kit.rgb(0xFFEBC8), tone * 2.0 - 1.0) }
+        w.puts(mut posts, kind, kit.vec3(x, l.height(x, z) - 0.05, z), stands(yaw, 0.01 + 0.05 * lean * lean, to), size, tint)
+    }
+}
+priv fn Wood.stones_between(mut w: Wood, l: Land, mut posts: Vec<Post>, seed: u64) {
+    let r = kit.dice(seed, "stones")
+    for _ in 0..1500u32 {
+        let (x, z) = (r.range_f32(-70.0, 70.0), r.range_f32(-70.0, 70.0))
+        let (chance, size, yaw) = (r.unit_f32(), r.unit_f32(), r.range_f32(0.0, std.f32.TAU))
+        let (outcrop, stream) = (soft(13.0, 4.0, away(x, z, OUTCROP)), nearest(l.stream, x, z).far)
+        if chance > 0.035 + 0.55 * outcrop + 0.20 * soft(4.5, 2.0, stream) { continue }
+        let size = 0.18 + 0.55 * size * size + 0.75 * outcrop * size
+        if !is_free(l, posts, x, z, 1.5 * size, 0.1) { continue }
+        // three kinds: tall ones at the outcrop only, low ones where they are small
+        let (kind, own) = if outcrop > 0.45 && size > 0.85 { (ROCK_TALL, size * 0.62) } else if size < 0.36 || yaw < 1.6 && size < 0.55 { (ROCK_LOW, size * 2.3) } else { (ROCK, size) }
+        w.puts(mut posts, kind, kit.vec3(x, l.height(x, z) - 0.08 * size, z), lies(l.slope(x, z), yaw), own, STONE_TINT)
+    }
+}
+/// Logs and stumps, a few, a little off the path.
+priv fn Wood.logs_between(mut w: Wood, l: Land, mut posts: Vec<Post>, seed: u64) {
+    let r = kit.dice(seed, "logs")
+    for _ in 0..420u32 {
+        let (x, z) = (r.range_f32(-66.0, 66.0), r.range_f32(-66.0, 66.0))
+        let (chance, size, yaw) = (r.unit_f32(), r.range_f32(0.75, 1.15), r.range_f32(0.0, std.f32.TAU))
+        let far = nearest(l.path, x, z).far
+        if far < 3.2 || far > 24.0 || away(x, z, OAK) < 15.0 || chance > 0.16 { continue }
+        let kind = if chance < 0.09 { LOG } else { STUMP }
+        if !is_free(l, posts, x, z, if kind == LOG { 2.1f32 } else { 0.6 }, 0.35) { continue }
+        w.puts(mut posts, kind, kit.vec3(x, l.height(x, z) - 0.05, z), lies(l.slope(x, z), yaw), size, kit.rgb(0xFFFFFF))
+    }
+}
+/// Bushes in loose groups at the edges, and mushrooms at the feet of trees. One walks through both.
+priv fn Wood.bushes_between(mut w: Wood, l: Land, posts: Vec<Post>, seed: u64) {
+    let r = kit.dice(seed, "bushes")
+    for _ in 0..2600u32 {
+        let (x, z) = (r.range_f32(-72.0, 72.0), r.range_f32(-72.0, 72.0))
+        let (chance, size, yaw, tone) = (r.unit_f32(), r.range_f32(1.15, 1.95), r.range_f32(0.0, std.f32.TAU), r.unit_f32())
+        let path = nearest(l.path, x, z)
+        let much = 0.05 + 0.42 * soft(0.55, 0.74, patchy(x, z, 8.0, 66))
+        if chance > much || path.far > 32.0 || path.far < path_wide(path.along) + 0.9 * size + 0.3 || away(x, z, OAK) < 13.0 || off_water(nearest(l.stream, x, z), x, z) < 1.0 { continue }
+        let near = false
+        for p in posts { if p.off(x, z) < 0.55 * size { near = true ; break } }
+        if near { continue }
+        let kind = if tone > 0.55 { BUSH_BERRIES } else { BUSH }
+        w.low[plot(x, z)].push(Plant { kind, at: kit.vec3(x, l.height(x, z) - 0.04, z), turn: lies(l.slope(x, z), yaw), size, tint: kit.rgb(0xFFFFFF).mix(kit.rgb(if tone > 0.5 { 0xFFEBC0 } else { 0xDDEBD6 }), (tone - 0.5).abs() * 1.4) })
+    }
+    // flowers in groups of one kind: many in the meadow, a few wherever it is light beside the path
+    for _ in 0..5200u32 {
+        let (x, z) = (r.range_f32(-60.0, 60.0), r.range_f32(-60.0, 60.0))
+        let (chance, size, yaw) = (r.unit_f32(), r.range_f32(0.75, 1.3), r.range_f32(0.0, std.f32.TAU))
+        let path = nearest(l.path, x, z)
+        if path.far > 13.0 || path.far < path_wide(path.along) + 0.25 { continue }
+        let c = cover(x, z, path, nearest(l.stream, x, z))
+        if chance > 0.10 + 0.75 * soft(0.56, 0.74, patchy(x, z, 3.2, 67)) || c.needles > 0.3 || c.wet > 0.0 || c.meadow < 0.2 && chance > 0.35 { continue }
+        let kind = FLOWER + (patchy(x, z, 6.0, 68) * 2.99).to_u32()
+        w.low[plot(x, z)].push(Plant { kind, at: kit.vec3(x, l.height(x, z) - 0.02, z), turn: stands(yaw, 0.12, yaw * 3.0), size, tint: kit.rgb(0xFFFFFF) })
+    }
+    for p in posts {
+        let (chance, a, size) = (r.unit_f32(), r.range_f32(0.0, std.f32.TAU), r.range_f32(0.6, 1.3))
+        let off = p.radius + 0.20 + 0.25 * chance
+        let (x, z) = (p.ax + a.sin() * off, p.az + a.cos() * off)
+        let path = nearest(l.path, x, z)
+        if chance > 0.16 || path.far > 14.0 || path.far < path_wide(path.along) + 0.3 || off_water(nearest(l.stream, x, z), x, z) < 0.6 { continue }
+        w.low[plot(x, z)].push(Plant { kind: MUSHROOMS, at: kit.vec3(x, l.height(x, z) + 0.02, z), turn: lies(l.slope(x, z), a * 3.0), size, tint: kit.rgb(0xFFFFFF) })
+    }
+}
+priv fn Wood.ferns_between(mut w: Wood, l: Land, posts: Vec<Post>, seed: u64) {
+    let r = kit.dice(seed, "ferns")
+    for _ in 0..15000u32 {
+        let (x, z) = (r.range_f32(-72.0, 72.0), r.range_f32(-72.0, 72.0))
+        let (chance, size, yaw, tone) = (r.unit_f32(), r.range_f32(0.55, 1.2), r.range_f32(0.0, std.f32.TAU), r.unit_f32())
+        let (path, stream) = (nearest(l.path, x, z), nearest(l.stream, x, z))
+        if path.far > 24.0 { continue }
+        let c = cover(x, z, path, stream)
+        // in crowds, most where it is damp
+        let much = soft(0.50, 0.78, patchy(x, z, 5.0, 51)) * (0.30 + 0.70 * c.moss.max(soft(7.0, 2.5, stream.far))) * (1.0 - c.meadow) * (1.0 - 0.45 * c.needles)
+        if chance > much || path.far < path_wide(path.along) + 0.42 * size + 0.1 || off_water(stream, x, z) < 0.35 || away(x, z, BRIDGE) < 2.6 { continue }
+        let near = false
+        for p in posts { if p.off(x, z) < 0.12 { near = true ; break } }
+        if near { continue }
+        w.low[plot(x, z)].push(Plant { kind: if tone > 0.62 { FERN_LOW } else { FERN }, at: kit.vec3(x, l.height(x, z) - 0.03, z), turn: lies(l.slope(x, z), yaw), size, tint: kit.rgb(0xF4FFE8).mix(kit.rgb(0xFFE9B4), tone * tone) })
+    }
+}
+/// Tufts that lean over the edge of the path on both sides, so that no bare strip is left, and leaves on it here and there.
+priv fn Wood.hem_of_the_path(mut w: Wood, l: Land, seed: u64) {
+    let r = kit.dice(seed, "hem")
+    let n = (l.long / 0.46).to_u32()
+    for i in 0..n {
+        let along = (i.to_f32() + 0.3 * r.unit_f32()) / n.to_f32()
+        for side in [1.0f32, -1.0f32] {
+            let (chance, off, size, tone) = (r.unit_f32(), r.range_f32(-0.10, 0.34), r.range_f32(0.7, 1.45), r.unit_f32())
+            let at = l.beside(along, 0.0, side * (path_wide(along) + off))
+            let near = nearest(l.path, at.x, at.z)
+            let stream = nearest(l.stream, at.x, at.z)
+            let c = cover(at.x, at.z, near, stream)
+            if near.far < path_wide(near.along) - 0.16 || off_water(stream, at.x, at.z) < 0.25 || chance > 0.92 - 0.35 * c.needles { continue }
+            let way = l.on_path(along + 0.003).minus(l.on_path(along - 0.003))
+            w.lawns[plot(at.x, at.z)].push(Patch { shape: HEM, at, turn: lies(l.slope(at.x, at.z), kit.yaw_of(way) + std.f32.PI * 0.5), size, tint: kit.rgb(0xFFFFFF).mix(kit.rgb(0xFFE6B0), tone * 0.6), gone: 20.0 + 9.0 * tone })
+        }
+        if r.unit_f32() < 0.55 * soft(0.45, 0.70, patchy(along * 900.0, 3.0, 7.0, 65)) {
+            let at = l.beside(along, 0.0, r.range_f32(-0.62, 0.62))
+            let size = r.range_f32(0.16, 0.42)
+            if nearest(l.stream, at.x, at.z).far > 3.0 && away(at.x, at.z, BRIDGE) > 3.4 { w.lawns[plot(at.x, at.z)].push(Patch { shape: SLAB, at: at.plus(kit.UP.times(0.006)), turn: lies(l.slope(at.x, at.z), r.range_f32(0.0, 6.0)), size, tint: kit.rgb(0xF4E6CE), gone: 30.0 }) }
+        }
+        if r.unit_f32() < 0.22 {
+            let at = l.beside(along, 0.0, r.range_f32(-0.7, 0.7))
+            if nearest(l.stream, at.x, at.z).far > 2.4 { w.lawns[plot(at.x, at.z)].push(Patch { shape: FALLEN, at, turn: lies(l.slope(at.x, at.z), r.range_f32(0.0, 6.0)), size: 0.7 + 0.5 * r.unit_f32(), tint: kit.rgb(0xFFFFFF), gone: 16.0 }) }
+        }
+    }
+}
+/// Earth, moss and ferns round every trunk and stone near the path, so that nothing stands on the ground without a trace.
+priv fn Wood.feet_of_the_trees(mut w: Wood, l: Land, posts: Vec<Post>, seed: u64) {
+    let r = kit.dice(seed, "feet")
+    for p in posts {
+        let (yaw, tone, a, off) = (r.range_f32(0.0, std.f32.TAU), r.unit_f32(), r.range_f32(0.0, std.f32.TAU), r.range_f32(0.25, 0.6))
+        let near = nearest(l.path, p.ax, p.az)
+        // a rail has no foot in the ground
+        if away(p.ax, p.az, (p.bx, p.bz)) > 0.01 { continue }
+        if near.far > 40.0 || p.ax.abs() > 74.0 || p.az.abs() > 74.0 { continue }
+        let size = 0.34 + 1.15 * p.radius
+        // a large stone has its own foot deep in the ground: only what grows round it
+        if p.radius < 0.6 { w.lawns[plot(p.ax, p.az)].push(Patch { shape: FOOT, at: kit.vec3(p.ax, l.height(p.ax, p.az) - 0.03, p.az), turn: lies(l.slope(p.ax, p.az), yaw), size, tint: kit.rgb(0xFFFFFF).mix(kit.rgb(0xE8E0C8), tone), gone: 48.0 }) }
+        for k in 0..(if p.radius < 0.6 { 2u32 } else { 5 }) {
+            let b = a + k.to_f32() * 2.3
+            let (x, z) = (p.ax + b.sin() * (p.radius + off), p.az + b.cos() * (p.radius + off))
+            let path = nearest(l.path, x, z)
+            if tone > 0.62 && p.radius < 0.6 || path.far < path_wide(path.along) + 0.5 { continue }
+            w.low[plot(x, z)].push(Plant { kind: if k == 0 { FERN } else { FERN_LOW }, at: kit.vec3(x, l.height(x, z) - 0.02, z), turn: lies(l.slope(x, z), b), size: 0.6 + 0.5 * tone, tint: kit.rgb(0xF4FFE8) })
+        }
+    }
+}
+/// Low undergrowth in crowds, a few metres behind the path and further: it hides where the blades of grass end.
+priv fn Wood.scrub_behind(mut w: Wood, l: Land, posts: Vec<Post>, seed: u64) {
+    let r = kit.dice(seed, "scrub")
+    for _ in 0..5200u32 {
+        let (x, z) = (r.range_f32(-104.0, 104.0), r.range_f32(-104.0, 104.0))
+        let (chance, size, yaw, tone) = (r.unit_f32(), r.unit_f32(), r.range_f32(0.0, std.f32.TAU), r.unit_f32())
+        let (path, stream) = (nearest(l.path, x, z), nearest(l.stream, x, z))
+        let much = soft(9.0, 20.0, path.far) * (0.12 + 0.75 * soft(0.45, 0.68, patchy(x, z, 7.0, 64)))
+        if chance > much || stream.far < 5.0 || away(x, z, OAK) < 17.0 { continue }
+        w.scrub.push(Patch { shape: SCRUB, at: kit.vec3(x, l.height(x, z), z), turn: lies(l.slope(x, z), yaw), size: 0.75 + 0.75 * size, tint: kit.rgb(0xFFFFFF).mix(kit.rgb(if tone > 0.5 { 0xFFE2A8 } else { 0xCFE4CC }), (tone - 0.5).abs() * 1.6), gone: 130.0 })
+    }
+}
+/// Stones along the water and in it, half sunk. They lie too low to stop anybody.
+priv fn Wood.stones_of_the_stream(mut w: Wood, l: Land, seed: u64) {
+    let r = kit.dice(seed, "banks")
+    let parts = (l.stream.at.len() - 1).to_u32()
+    for i in 0..parts * 9 {
+        let k = i.to_f32() / 9.0
+        let j = std.num.min(k.to_u64(), l.stream.at.len() - 2)
+        let p = l.stream.at[j].mix(l.stream.at[j + 1], k - k.floor())
+        let way = l.stream.at[j + 1].minus(l.stream.at[j]).unit_or(kit.RIGHT)
+        let (chance, side, off, size, yaw) = (r.unit_f32(), if r.unit_f32() < 0.5 { 1.0f32 } else { -1.0 }, r.range_f32(-0.45, 0.42), r.unit_f32(), r.range_f32(0.0, std.f32.TAU))
+        let far = side * (water_wide(p.x) + off)
+        let (x, z) = (p.x - way.z * far, p.z + way.x * far)
+        let dry = off_water(nearest(l.stream, x, z), x, z)
+        let near = nearest(l.path, x, z)
+        if chance > 0.62 || x.abs() > 76.0 || z.abs() > 76.0 || near.far < path_wide(near.along) + 0.35 { continue }
+        let size = 0.13 + 0.19 * size * size
+        if dry < -0.05 { w.wet.push((kit.vec3(x, 0.0, z), size * 1.15)) }
+        let (kind, size) = if yaw > 3.2 { (ROCK_LOW, size * 2.2) } else { (ROCK, size) }
+        w.low[plot(x, z)].push(Plant { kind, at: kit.vec3(x, l.height(x, z) - 0.03, z), turn: stands(yaw, 0.18, yaw * 2.0), size, tint: kit.rgb(0xF2E6D6) })
+    }
+}
+priv fn Wood.lawn_between(mut w: Wood, l: Land, posts: Vec<Post>, seed: u64) {
+    let r = kit.dice(seed, "lawn")
+    // a little closer than a patch is wide, so that they grow into each other
+    let (n, step) = (185u32, 0.8f32)
+    for i in 0..n {
+        for k in 0..n {
+            let (x, z) = (-74.0 + (i.to_f32() + r.unit_f32()) * step, -74.0 + (k.to_f32() + r.unit_f32()) * step)
+            let (chance, size, yaw, tone) = (r.unit_f32(), r.unit_f32(), r.range_f32(0.0, std.f32.TAU), r.unit_f32())
+            let (path, stream) = (nearest(l.path, x, z), nearest(l.stream, x, z))
+            if path.far > 50.0 { continue }
+            let c = cover(x, z, path, stream)
+            let edge = path.far - path_wide(path.along)
+            let dry = off_water(stream, x, z)
+            if dry < 0.12 {
+                if chance < 0.45 { w.lawns[plot(x, z)].push(Patch { shape: PEBBLES, at: kit.vec3(x, l.height(x, z), z), turn: lies(kit.UP, yaw), size: 0.8 + 0.6 * size, tint: kit.rgb(0xFFFFFF), gone: 20.0 }) }
+                continue
+            }
+            // the shore: gravel, and reeds in crowds
+            if dry < 0.95 {
+                if chance < 0.55 { w.lawns[plot(x, z)].push(Patch { shape: PEBBLES, at: kit.vec3(x, l.height(x, z), z), turn: lies(l.slope(x, z), yaw), size: 0.8 + 0.6 * size, tint: kit.rgb(0xD8CDB8), gone: 24.0 }) }
+                if edge > 0.5 && dry < 0.7 && patchy(x, z, 2.6, 61) > 0.36 { w.lawns[plot(x, z)].push(Patch { shape: REEDS, at: kit.vec3(x, l.height(x, z), z), turn: lies(kit.UP, yaw), size: 0.7 + 0.5 * size, tint: kit.rgb(0xFFFFFF), gone: 45.0 }) }
+                // sedge and ferns come right down to it
+                if dry > 0.28 && edge > 0.3 && tone > 0.08 { w.lawns[plot(x, z)].push(Patch { shape: if tone > 0.78 { BROAD } else if tone > 0.40 { 1 } else { 0 }, at: kit.vec3(x, l.height(x, z), z), turn: lies(l.slope(x, z), yaw), size: 0.8 + 0.4 * size, tint: kit.rgb(0xF0F6E0), gone: 40.0 }) }
+                continue
+            }
+            // cushions of moss where it is damp or under pines, on level ground only: on a slope they stand out of it like plates
+            if c.moss * 0.5 + c.needles * 0.30 > tone && edge > 1.0 && l.slope(x, z).y > 0.985 { w.lawns[plot(x, z)].push(Patch { shape: MOSS, at: kit.vec3(x - 0.2, l.height(x - 0.2, z + 0.2), z + 0.2), turn: lies(l.slope(x, z), yaw * 2.0), size: 0.55 + 0.35 * size, tint: kit.rgb(0xFFFFFF), gone: 26.0 }) }
+            // a hem of low tufts along the path, never in its middle
+            let small = soft(0.15, 0.9, edge)
+            if edge < 0.16 { if edge > -0.95 && chance < 0.30 { w.lawns[plot(x, z)].push(Patch { shape: PEBBLES, at: kit.vec3(x, l.height(x, z), z), turn: lies(l.slope(x, z), yaw), size: 0.6 + 0.4 * size, tint: kit.rgb(0xEAD9BE), gone: 16.0 }) } ; continue }
+            let shape = if c.needles > 0.5 { if patchy(x, z, 2.4, 62) > 0.52 { 0u32 } else { 2 } } else if c.meadow > 0.45 { 1 } else if dry < 2.8 { if chance > 0.55 { 1 } else { 0 } } else if c.litter > 0.35 { 3 } else { 0 }
+            if chance > (match shape { 0 => 0.97f32, 1 => 1.0, 2 => 0.98, _ => 0.96 }) * (1.0 - 0.02 * c.moss) { continue }
+            // broad leaves in small crowds, near the path most of all
+            if edge > 0.30 && patchy(x, z, 2.1, 63) > 0.60 && tone > 0.45 + 0.3 * c.meadow { w.lawns[plot(x, z)].push(Patch { shape: BROAD, at: kit.vec3(x + 0.2, l.height(x + 0.2, z - 0.2) - 0.01, z - 0.2), turn: lies(l.slope(x, z), yaw * 1.7), size: 0.75 + 0.6 * size, tint: kit.rgb(0xFFFFFF).mix(kit.rgb(0xE9E2B4), tone * 0.5), gone: 30.0 }) }
+            // further off fewer patches do, for each covers more there
+            let distant = soft(20.0, 30.0, path.far)
+            if distant > 0.0 && tone > 1.0 - 0.62 * distant { continue }
+            let size = (0.75 + 0.45 * size) * mixed(0.55, 1.0, small) * (1.0 + 0.4 * distant)
+            if c.needles > 0.35 || c.litter > 0.3 { w.lawns[plot(x, z)].push(Patch { shape: if c.needles > 0.35 { NEEDLES } else { FALLEN }, at: kit.vec3(x + 0.3, l.height(x + 0.3, z), z), turn: lies(l.slope(x + 0.3, z), yaw * 3.0), size: 0.85 + 0.4 * tone, tint: kit.rgb(0xFFFFFF), gone: 13.0 + 7.0 * size }) }
+            w.lawns[plot(x, z)].push(Patch { shape, at: kit.vec3(x, l.height(x, z), z), turn: lies(l.slope(x, z), yaw), size, tint: kit.rgb(0xFFFFFF).mix(kit.rgb(if tone > 0.5 { 0xFFE6B0 } else { 0xD6EBD0 }), (tone - 0.5).abs() * 1.4), gone: mixed(24.0 + 40.0 * chance * chance, 64.0, distant) })
+        }
+    }
+}

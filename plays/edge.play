@@ -1,0 +1,13 @@
+# As far out of the wood as one can get, to the south: the thicket holds one back, and one comes back in.
+seed 7
+hold ahead 10
+hold ahead 1s look 170 0
+tap run
+hold ahead 25s
+expect me.z < 74.1
+expect inside < 0.003
+expect speed < 1.5
+hold ahead 1s look 180 0
+hold ahead 5s
+expect speed > 1
+expect me.z < 72
