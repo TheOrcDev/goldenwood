@@ -19,14 +19,15 @@ Goldenwood is a small 3D game made with [ORC BLOOD](https://github.com/TheOrcDev
 | Any walking key, Space or Enter, or looking round | begin, on the title |
 | M | sound on and off |
 
-You need a computer with a keyboard and a current Chrome, Edge or Brave. There is no version for phones yet. How fast it runs on ordinary computers is still being measured.
+You need a computer with a keyboard and a current Chrome, Edge or Brave. There is no version for phones yet. In a 1920x1080 window at the medium setting it makes a steady 60 pictures a second on a Mac with Apple M4, and about 28 on a Radeon 610M, the small graphics chip inside a desktop Ryzen. High makes about 40 and 15 there. If you choose nothing, the game decides for itself how finely it draws.
 
 ## Run it from the source
 You need Linux on x86-64, a Mac with Apple silicon, or Windows 10 or 11 on x86-64, with Node 22 or newer and Git. First the engine's command, `orc`, in the version this game was made with:
 
 ```sh
-git clone --branch v0.1.1 https://github.com/TheOrcDev/orc-blood
+git clone https://github.com/TheOrcDev/orc-blood
 cd orc-blood
+git checkout -q v0.1.1           # the released version 0.1.1
 npm install -g ./cli             # makes the command `orc`; keep this folder
 orc doctor --install             # fetches the tools, about 470 MB (Windows: 940 MB)
 cd ..
