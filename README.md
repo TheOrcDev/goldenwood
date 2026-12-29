@@ -6,7 +6,7 @@ You walk round a small wood in the last warm hour of the day: tall pines, a stre
 
 **[Play it in your browser](https://goldenwood-c7eb4b97b9.vercel.app)**
 
-Goldenwood is a small 3D game made with [ORC BLOOD](https://github.com/TheOrcDev/orc-blood), an open-source game engine for coding agents ([orcblood.dev](https://www.orcblood.dev)). This is its whole source: take it apart, change it, or make another game out of it.
+Goldenwood is a 3D game made with [ORC BLOOD](https://github.com/TheOrcDev/orc-blood), an open-source game engine for coding agents ([orcblood.dev](https://www.orcblood.dev)). This is its whole source: take it apart, change it, or make another game out of it.
 
 ## Keys
 | Key | What it does |
