@@ -19,7 +19,7 @@ Goldenwood is a 3D game made with [ORC BLOOD](https://github.com/TheOrcDev/orc-b
 | Any walking key, Space or Enter, or looking round | begin, on the title |
 | M | sound on and off |
 
-You need a computer with a keyboard and a current Chrome, Edge or Brave. There is no version for phones yet. In a 1920x1080 window at the medium setting it makes between 22 and 34 pictures a second on a Radeon 610M, the small graphics chip inside a desktop Ryzen; the fewest where most leaves fall and among the bare oaks. If you choose nothing, the game decides for itself how finely it draws.
+You need a computer with a keyboard and a current Chrome, Edge or Brave. There is no version for phones yet. In a 1920x1080 window at the medium setting it makes between 29 and 36 pictures a second on a Radeon 610M, the small graphics chip inside a desktop Ryzen; the fewest where most leaves fall and among the bare oaks. If you choose nothing, the game decides for itself how finely it draws.
 
 ## Run it from the source
 You need Linux on x86-64, a Mac with Apple silicon, or Windows 10 or 11 on x86-64, with Node 22 or newer and Git. First the engine's command, `orc`:
@@ -27,7 +27,7 @@ You need Linux on x86-64, a Mac with Apple silicon, or Windows 10 or 11 on x86-6
 ```sh
 git clone https://github.com/TheOrcDev/orc-blood
 cd orc-blood
-git checkout -q v0.9.0           # the released version 0.9.0
+git checkout -q v0.10.0          # the released version 0.10.0
 npm install -g ./cli             # makes the command `orc`; keep this folder
 orc doctor --install             # fetches the tools, about 470 MB (Windows: 940 MB)
 cd ..
@@ -58,7 +58,7 @@ Before it first went online no person had walked through it. The agents knew it 
 
 The scripts for the sounds, for the leaves' pictures and for all models but the oaks are not in this repository. `orc check` points at a few sounds as thin, sharp or like a beep: those are the birds and the insects, and they are meant to be so.
 
-The copy of the engine in `engine/` is ORC BLOOD as it stood on 31 December 2026 (commit [987e00c7](https://github.com/TheOrcDev/orc-blood/commit/987e00c792bee047d865c23bc768b2ff3f87badb)), after 0.8.0 and shortly before 0.9.0, with nothing changed in it. The game online is what `orc publish` of that same state made of this source on Linux.
+The copy of the engine in `engine/` is ORC BLOOD 0.10.0, with nothing changed in it, so `orc upgrade` brings a newer one. The game online is what `orc publish` of 0.10.0 made of this source on a Mac.
 
 ## Licence
 Goldenwood is under [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), as you like. A few parts of the engine are taken from others and keep their own licence: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Who made what is in [CREDITS.md](CREDITS.md).
