@@ -155,17 +155,22 @@ fn leaves_in_the_air(g: Play, mut p: kit.Picture) {
     p.motes(g.seed, "pollen", p.camera.at.plus(p.camera.ahead.times(5.0)), kit.vec3(16.0, 5.0, 16.0), if g.detail == 0 { 40 } else { 90 }, kit.rgb(0xFFDFA0), 0.8)
 }
 
+/// Every oak of the wood, always all and in the same order: where a leaf falls hangs on its tree's place in this list. The kit leaves out by itself what is too far.
+fn shedding(g: Play) -> Vec<kit.Shed> {
+    let season = g.season()
+    let trees: Vec<kit.Shed> = []
+    for t in g.wood.trees {
+        if !is_oak(t.kind) { continue }
+        let k = KINDS[t.kind.to_u64()]
+        trees.push(kit.Shed { at: t.at, reach: k.reach * t.size, low: k.high * t.size * 0.30, high: k.high * t.size * 0.92, season })
+    }
+    trees
+}
 /// The oaks' own leaves: those that come loose and drift down, more of them in a gust, and the carpet that grows below.
 fn oak_leaves(g: Play, mut p: kit.Picture) {
     let season = g.season()
     if kit.falling(season) + kit.lying(season) <= 0.0 { return }
-    let eye = p.camera.at
-    let trees: Vec<kit.Shed> = []
-    for t in g.wood.trees {
-        let k = KINDS[t.kind.to_u64()]
-        if !is_oak(t.kind) || away(t.at.x, t.at.z, (eye.x, eye.z)) > 58.0 { continue }
-        trees.push(kit.Shed { at: t.at, reach: k.reach * t.size, low: k.high * t.size * 0.30, high: k.high * t.size * 0.92, season })
-    }
+    let trees = shedding(g)
     let less = if g.detail == 0 { 2u32 } else { 1 }
     p.leaves_fall(g.seed, trees, kit.Thing { shape: .Model(OAK_LEAF), at: kit.Vec3 {} }, 640 / less, { (x: f32, z: f32) -> f32 => g.level.at(x, z) })
     p.leaves_lie(g.seed, trees, kit.Thing { shape: .Model(OAK_LITTER), at: kit.Vec3 {} }, 330 / less, { (x: f32, z: f32) -> f32 => g.level.at(x, z) })

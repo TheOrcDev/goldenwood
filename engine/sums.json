@@ -1,8 +1,7 @@
 {
  "from": "ORC BLOOD",
  "version": "0.8.0",
- "commit": "9508497fa68378d8914f69a1dc8ac4bf5e5eb75a",
- "changed": true,
+ "commit": "987e00c792bee047d865c23bc768b2ff3f87badb",
  "blood": "0.0.26",
  "made": {
   "AGENTS.md": "7c19b263943ca56b129745dba58633037cfa150fb51e44d118d85565b05cac2f",

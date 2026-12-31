@@ -342,3 +342,31 @@ test "every kind finds its files" {
         assert near.starts_with("golden") == is_oak(k) && (far.contains("_far") || is_oak(k)) && !near.contains("_far")
     }
 }
+/// The leaves in the air as somebody sees them who stands there at the height of autumn. The clock stands still.
+priv fn in_the_air(g: Play, at: kit.Vec3) -> Vec<kit.Vec3> {
+    let p = kit.Picture.new()
+    p.camera = kit.camera(at, at.plus(kit.vec3(0.0, 0.0, -1.0)), 60.0)
+    p.time = 40.0
+    p.wind = WIND
+    oak_leaves(g, mut p)
+    let leaves: Vec<kit.Vec3> = []
+    for t in p.things { if t.shape is .Model(n) && n == OAK_LEAF { leaves.push(t.at) } }
+    leaves
+}
+test "a falling leaf stays where it is while one walks on, whatever oak comes nearer far away" {
+    let r = kit.run<Play>(1690, 0)
+    let l = land()
+    let was = in_the_air(r.game, l.on_path(0.60))
+    assert was.len() > 100
+    for i in 1..60u32 {
+        let now = in_the_air(r.game, l.on_path(0.60 + i.to_f32() * 0.002))
+        // a few come or go with the way, the others are where they were
+        let gone = 0u32
+        for a in was {
+            let still = now.any { b => b.minus(a).length() < 0.01 }
+            if !still { gone += 1 }
+        }
+        assert gone * 5 < was.len().to_u32()
+        was = now
+    }
+}
