@@ -36,12 +36,17 @@ test "all round the loop, walking and running, the feet stay on the ground and n
     }
 }
 
-test "nobody gets through a trunk, a rock or a log, from any side and at any speed, nor sticks to it" {
+// In four parts, because each test has 30 seconds and a slow computer needs more for all of it.
+test "nobody gets through a trunk, a rock or a log, from any side and at any speed, nor sticks to it: the first quarter" { holds_everybody(0) }
+test "nobody gets through a trunk, a rock or a log, nor sticks to it: the second quarter" { holds_everybody(1) }
+test "nobody gets through a trunk, a rock or a log, nor sticks to it: the third quarter" { holds_everybody(2) }
+test "nobody gets through a trunk, a rock or a log, nor sticks to it: the last quarter" { holds_everybody(3) }
+priv fn holds_everybody(quarter: u64) {
     let t = trip()
     let tried = 0u32
     for i in 0..t.posts.all.len() {
         let p = t.posts.all[i]
-        if nearest(t.land.path, p.ax, p.az).far > 14.0 || i % 7 != 0 { continue }
+        if nearest(t.land.path, p.ax, p.az).far > 14.0 || i % 7 != 0 || i / 7 % 4 != quarter { continue }
         for side in 0..8u32 {
             let a = side.to_f32() * std.f32.TAU / 8.0 + 0.1
             let (x, z) = (p.ax + a.sin() * (p.radius + BODY + 0.8), p.az + a.cos() * (p.radius + BODY + 0.8))
@@ -64,7 +69,7 @@ test "nobody gets through a trunk, a rock or a log, from any side and at any spe
             tried += 1
         }
     }
-    assert tried > 80
+    assert tried > 20
 }
 
 test "between two trunks that stand too close one comes back out" {
