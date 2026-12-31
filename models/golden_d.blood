@@ -1,0 +1,5 @@
+/// Old and broad.
+namespace models
+pub fn golden_d() -> carve.Tree { carve.Tree { seed: 52, high: 9.4, wide: 12.4, clear: 2.5, thick: 1.08, limbs: 8, crooked: 0.75, cards: 640,
+    flat: true, card: 1.05, leaf: 0.20, roots: 5, flare: 0.35, middle: 26.0, far: 60.0, twigs: 1000,
+    trunk: carve.V3.srgb(116u8, 92u8, 70u8), branch: carve.V3.srgb(134u8, 112u8, 90u8), moss: carve.V3.srgb(98u8, 118u8, 58u8), autumn: 0xD9942E } }

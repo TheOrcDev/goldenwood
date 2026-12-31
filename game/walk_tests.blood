@@ -317,3 +317,28 @@ test "nothing grows out of a log" {
     }
     assert logs > 6
 }
+
+test "the year goes with the way: late summer, autumn at the oak, bare at the end, and round again" {
+    assert (season_at(0.0) - 0.645).abs() < 0.001 && (season_at(0.45) - 0.80).abs() < 0.001 && (season_at(1.0) - 0.94).abs() < 0.001 && (season_at(2.0) - 0.645).abs() < 0.001
+    // never a jump, neither where one round ends nor where the year does
+    let was = season_at(0.0)
+    for i in 1..2100u32 {
+        let now = season_at(i.to_f32() * 0.002)
+        let on = std.f32.rem_euclid(now - was, 1.0)
+        assert on >= 0.0 && on < 0.003
+        was = now
+    }
+}
+test "the table of heights is the ground, as near as a leaf can tell" {
+    let l = land()
+    let t = level_of(l)
+    for i in 0..400u32 { let a = i.to_f32() / 400.0 ; let p = l.on_path(a) ; assert (t.at(p.x, p.z) - l.height(p.x, p.z)).abs() < 0.12 }
+    assert t.at(1.0e6, -1.0e6).is_finite()
+}
+test "every kind finds its files" {
+    assert file_of(0, true) == 1 && file_of(1, false) == 2 && file_of(1, true) == 2 && file_of(2, false) == 3 && file_of(2, true) == 4
+    for k in 0..32u32 {
+        let (near, far) = (FILES[file_of(k, false).to_u64()], FILES[file_of(k, true).to_u64()])
+        assert near.starts_with("golden") == is_oak(k) && (far.contains("_far") || is_oak(k)) && !near.contains("_far")
+    }
+}

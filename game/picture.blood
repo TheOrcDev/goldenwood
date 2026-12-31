@@ -7,6 +7,8 @@ const SUN: kit.Vec3 = kit.Vec3 { x: -0.80, y: 0.64, z: 0.33 }
 const WIND: kit.Wind = kit.Wind { way: kit.Vec3 { x: 0.92, y: 0.0, z: -0.38 }, strong: 0.78, gusts: 0.85 }
 /// The lens up and down, degrees.
 const LENS: f32 = 58.0
+/// As if every window were so many times as wide as high: what is beside a narrower one the kit leaves out.
+const WIDEST: f32 = 2.4
 
 fn light(mut p: kit.Picture) {
     p.sun = SUN
@@ -45,8 +47,9 @@ fn View.sees(v: View, at: kit.Vec3, radius: f32) -> bool {
 }
 
 fn draw_wood(g: Play, mut p: kit.Picture) {
-    let v = view(p.camera, p.aspect)
+    let v = view(p.camera, WIDEST)
     let eye = p.camera.at
+    let season = g.season()
     // the ground
     for i in 0..TILES { for k in 0..TILES {
         let middle = kit.vec3(-HALF + (i.to_f32() + 0.5) * TILE, 2.0, -HALF + (k.to_f32() + 0.5) * TILE)
@@ -73,7 +76,7 @@ fn draw_wood(g: Play, mut p: kit.Picture) {
         }
         if !seen && !shades { continue }
         // and a crown shades itself, also when one stands under it and looks up
-        plant(mut p, t, far > k.far * near, shades || seen && far < maps)
+        plant(mut p, t, far > k.far * near, shades || seen && far < maps, season)
     }
     // the stones of the ford
     for i in 0..g.stones.len() {
@@ -102,7 +105,7 @@ fn draw_wood(g: Play, mut p: kit.Picture) {
                 let shown = t
                 shown.size = t.size * there
                 // the shadow of a fern is seen from near only; a bush, a log and a stone throw theirs further
-                plant(mut p, shown, far > kind.far * near, far < (if kind.high < 0.7 && kind.reach < 1.0 { 11.0f32 } else { 34.0 }) * near)
+                plant(mut p, shown, far > kind.far * near, far < (if kind.high < 0.7 && kind.reach < 1.0 { 11.0f32 } else { 34.0 }) * near, season)
             }
             for t in g.wood.lawns[n] {
                 let far = t.at.far_from(eye)
@@ -117,9 +120,9 @@ fn draw_wood(g: Play, mut p: kit.Picture) {
         }
     }
 }
-priv fn plant(mut p: kit.Picture, t: Plant, far: bool, casts: bool) {
+priv fn plant(mut p: kit.Picture, t: Plant, far: bool, casts: bool, season: f32) {
     let k = KINDS[t.kind.to_u64()]
-    p.add(kit.Thing { shape: .Model(t.kind * 2 + if far { 1u32 } else { 0 }), at: t.at, size: kit.vec3(t.size, t.size, t.size), turn: t.turn, color: t.tint, sway: k.sway * t.size, casts })
+    p.add(kit.Thing { shape: .Model(file_of(t.kind, far)), season, at: t.at, size: kit.vec3(t.size, t.size, t.size), turn: t.turn, color: t.tint, sway: k.sway * t.size, casts })
 }
 
 /// Goes round in a box, so that what floats stays where it is in the world while the box moves with the eye.
@@ -132,7 +135,8 @@ fn leaves_in_the_air(g: Play, mut p: kit.Picture) {
     let room = kit.vec3(24.0, 9.0, 24.0)
     // most under the birches and round the old oak
     let here = 0.40 + 0.6 * soft(26.0, 12.0, away(middle.x, middle.z, BIRCHES)).max(soft(24.0, 12.0, away(middle.x, middle.z, OAK)))
-    let many = (300.0 * here * if g.detail == 0 { 0.5f32 } else { 1.0 }).to_u32()
+    // the oaks shed theirs themselves (oak_leaves)
+    let many = (200.0 * here * if g.detail == 0 { 0.5f32 } else { 1.0 }).to_u32()
     let way = WIND.way.unit_or(kit.RIGHT)
     let blown = p.time * 0.42
     for i in 0..many {
@@ -146,9 +150,25 @@ fn leaves_in_the_air(g: Play, mut p: kit.Picture) {
         // it lies against the way it swings, as a leaf does
         let turn = kit.turn_about(kit.UP, phase * 3.0 + p.time * spin).then(kit.turn_about(kit.AHEAD, 0.9 * t.cos())).then(kit.turn_about(kit.RIGHT, 0.6 * (t * 1.27).sin()))
         let size = there * (1.0 + 0.5 * a)
-        p.add(kit.Thing { shape: .Own(if i % 5 < 3 { LEAF_BIRCH } else { LEAF_OAK }), at, size: kit.vec3(size, size, size), turn, stuff: .Leaves, thin: true, rough: 0.8, casts: false })
+        p.add(kit.Thing { shape: .Own(LEAF_BIRCH), at, size: kit.vec3(size, size, size), turn, stuff: .Leaves, thin: true, rough: 0.8, casts: false })
     }
     p.motes(g.seed, "pollen", p.camera.at.plus(p.camera.ahead.times(5.0)), kit.vec3(16.0, 5.0, 16.0), if g.detail == 0 { 40 } else { 90 }, kit.rgb(0xFFDFA0), 0.8)
+}
+
+/// The oaks' own leaves: those that come loose and drift down, more of them in a gust, and the carpet that grows below.
+fn oak_leaves(g: Play, mut p: kit.Picture) {
+    let season = g.season()
+    if kit.falling(season) + kit.lying(season) <= 0.0 { return }
+    let eye = p.camera.at
+    let trees: Vec<kit.Shed> = []
+    for t in g.wood.trees {
+        let k = KINDS[t.kind.to_u64()]
+        if !is_oak(t.kind) || away(t.at.x, t.at.z, (eye.x, eye.z)) > 58.0 { continue }
+        trees.push(kit.Shed { at: t.at, reach: k.reach * t.size, low: k.high * t.size * 0.30, high: k.high * t.size * 0.92, season })
+    }
+    let less = if g.detail == 0 { 2u32 } else { 1 }
+    p.leaves_fall(g.seed, trees, kit.Thing { shape: .Model(OAK_LEAF), at: kit.Vec3 {} }, 640 / less, { (x: f32, z: f32) -> f32 => g.level.at(x, z) })
+    p.leaves_lie(g.seed, trees, kit.Thing { shape: .Model(OAK_LITTER), at: kit.Vec3 {} }, 330 / less, { (x: f32, z: f32) -> f32 => g.level.at(x, z) })
 }
 
 /// Pale streaks that run down with the water: the longest in the middle, and all of them bend with the stream.
@@ -157,7 +177,7 @@ fn current(g: Play, mut p: kit.Picture) {
     let line = g.land.stream
     let parts = (line.at.len() - 1).to_f32()
     let eye = p.camera.at
-    let v = view(p.camera, p.aspect)
+    let v = view(p.camera, WIDEST)
     if nearest(line, eye.x, eye.z).far > 34.0 { return }
     for _ in 0..1000u32 {
         let (share, across, long, quick) = (r.unit_f32(), r.range_f32(-0.86, 0.86), r.range_f32(0.35, 1.15), r.range_f32(0.8, 1.2))
@@ -181,7 +201,7 @@ fn current(g: Play, mut p: kit.Picture) {
 
 /// Wakes that leave the stones in the water, drift away with it and fade into its colour. They get smaller before they would touch the bank.
 fn ripples(g: Play, mut p: kit.Picture) {
-    let v = view(p.camera, p.aspect)
+    let v = view(p.camera, WIDEST)
     let eye = p.camera.at
     for (at, wide) in g.wood.wet {
         let far = away(at.x, at.z, (eye.x, eye.z))

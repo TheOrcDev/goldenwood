@@ -3,9 +3,12 @@
 
 // How a corner moves stands in its uv.y, below this number, 23 bits: 7 bend, 6 loose, 6 cluster, 4 flutter (wind_mark in models.blood).
 const WIND_MARK = -4096.0;
+// What has pictures needs uv.y for them. Its mark stands where the red of its own light would be, which is never below 0 (leaf_shine in season.blood).
+fn mark_of(down: f32, red: f32) -> f32 { return select(down, red, red <= WIND_MARK); }
 
-// The last number of a thing: its look, 0 to 31, below; 32 is kept free; from 64 on how far the wind takes it, in millimetres.
-fn sway_of(look: f32) -> f32 { return f32(u32(look) >> 6u) * 0.001; }
+// The last number of a thing: its look, 0 to 31, below; 32 when unshaded, 64 when it opens; from 128 on how far the wind takes it, in
+// millimetres (thing_bytes in plain.blood).
+fn sway_of(look: f32) -> f32 { return f32(u32(look) >> 7u) * 0.001; }
 
 // How strong the wind is at a place in the world, 0 to 1: gusts run through the wood along its way, and no two are alike.
 fn wind_at(at: vec2f) -> f32 {
@@ -36,8 +39,9 @@ fn swayed(corner: vec3f, foot: vec3f, high: f32, mark: f32, sway: f32) -> vec4f 
   let own = at.x * 0.731 + at.y * 1.193;
   let branch = own + cluster * 2.39996;
   let blow = wind_at(at);
-  // what is large swings slowly
-  let often = (1.45 + 0.25 * sin(own * 3.7)) / sqrt(0.15 + sway);
+  // What is large swings slowly: a stalk of grass 1.4 times a second, a tree of 10 m 0.6 times, one of 25 m 0.3 times. Measured on real ones:
+  // cereals by Susko and others 2019 (doi 10.1186/s13007-019-0437-5), trees by Moore and Maguire 2004 (doi 10.1007/s00468-003-0295-6)
+  let often = clamp(0.9 / max(sway, 0.001), 1.5, 8.6) * (1.0 + 0.15 * sin(own * 3.7));
   let swing = (0.25 + 0.75 * blow) * min(blow * 4.0, 1.0);
   var go = way * (blow * 0.62 + swing * 0.26 * sin(t * often + own)) + side * (swing * 0.15 * sin(t * often * 0.77 + own * 1.7));
   go *= bend * sway;
@@ -47,5 +51,6 @@ fn swayed(corner: vec3f, foot: vec3f, high: f32, mark: f32, sway: f32) -> vec4f 
   go += (way * (0.30 * sin(beat * 1.63 + branch)) + side * (0.24 * sin(beat * 2.21 + branch * 1.31)) + vec3f(0.0, 0.42 * sin(beat * 1.87 + branch * 0.83 + 1.0), 0.0)) * (loose * sway * swing);
   let quick = sin(t * (7.0 + 2.0 * sin(branch)) + branch * 3.1 + dot(corner, vec3f(5.3, 3.7, 6.1))) * flutter * (0.12 + 0.88 * blow) * min(blow * 4.0, 1.0);
   go += (vec3f(0.0, 0.028, 0.0) + side * 0.016) * quick;
-  return vec4f(go, quick);
+  // in a storm a leaf tips no further than in a strong wind, or its normal could come to nothing
+  return vec4f(go, clamp(quick, -1.0, 1.0));
 }
