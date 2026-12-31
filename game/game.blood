@@ -42,7 +42,19 @@ pub struct Play {
     round: f32 = 0.0
     state: kit.State = .Menu
     ears: Ears = Ears {}
+    /// The ground's height again as a table, for leaves that ask for it thousands of times in a picture.
+    level: Level
 }
+/// The year goes on with the way and not with the clock: whoever stands still, stands in one moment of it. Late summer at the way stone, the height of autumn
+/// at the split oak, most leaves come down between the birches and the fallen pine, and the last ones where the loop closes. The second round leads
+/// through winter and spring back to summer, and the third begins as the first.
+const YEAR: [(f32, f32); 6] = [(0.0, 0.645), (0.30, 0.755), (0.45, 0.80), (0.80, 0.875), (1.0, 0.94), (2.0, 1.645)]
+fn season_at(round: f32) -> f32 {
+    let r = std.f32.rem_euclid(round.max(0.0), 2.0)
+    for i in 1..YEAR.len() { let (a, b) = (YEAR[i - 1], YEAR[i]) ; if r <= b.0 { return std.f32.rem_euclid(a.1 + (b.1 - a.1) * (r - a.0) / (b.0 - a.0), 1.0) } }
+    0.645
+}
+fn Play.season(g: Play) -> f32 { season_at(if looks(g.seed) { g.along + g.round } else { g.round }) }
 
 /// A key that is down longer than this is held and not tapped: a third of a second.
 const HELD: u32 = 20
@@ -101,7 +113,8 @@ impl kit.Game for Play {
         let (w, posts) = wood(l, if looks(seed) { 1 } else { seed })
         let stones = l.stones()
         let me = walker(l, stones, l.on_path(START))
-        let g = Play { seed, detail: level, land: l, wood: w, posts: posts_of(move posts), stones, me, was: me, yaw: 0.0, along: START }
+        let level_ = level_of(l)
+        let g = Play { seed, detail: level, level: level_, land: l, wood: w, posts: posts_of(move posts), stones, me, was: me, yaw: 0.0, along: START }
         g.sets_out()
         if looks(seed) { g.state = .Playing ; g.clock = 6000 }
         g
@@ -155,6 +168,7 @@ impl kit.Game for Play {
         current(g, mut p)
         ripples(g, mut p)
         leaves_in_the_air(g, mut p)
+        oak_leaves(g, mut p)
         wisps(g, mut p)
         words(g, mut p)
     }
@@ -167,6 +181,7 @@ impl kit.Game for Play {
         n.number("metres", g.me.gone)
         n.number("along", g.along)
         n.number("round", g.round)
+        n.number("season", g.season())
         // how deep one stands in something, and how high over the ground: both have to stay near 0
         n.number("inside", g.posts.worst(g.me.x, g.me.z).max(0.0))
         n.number("above", g.me.y - g.land.floor(g.me.x, g.me.z, g.stones).0)

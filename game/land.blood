@@ -234,3 +234,20 @@ fn cover(x: f32, z: f32, path: Near, stream: Near) -> Cover {
         litter: (birches * 0.85).max(0.5 * soft(0.58, 0.78, patchy(x, z, 11.0, 5))) * (1.0 - pines) * (1.0 - 0.7 * meadow),
     }
 }
+
+/// The height of the ground every half metre, for what only has to look right.
+struct Level { all: Vec<f32> }
+const LEVEL_HALF: i32 = 150
+fn level_of(l: Land) -> Level {
+    let all: Vec<f32> = []
+    for k in -LEVEL_HALF..LEVEL_HALF + 1 { for i in -LEVEL_HALF..LEVEL_HALF + 1 { all.push(l.height(i.to_f32() * 0.5, k.to_f32() * 0.5)) } }
+    Level { all }
+}
+fn Level.at(l: Level, x: f32, z: f32) -> f32 {
+    let most = LEVEL_HALF.to_f32() - 0.001
+    let (u, v) = ((x * 2.0).clamp(-most, most) + LEVEL_HALF.to_f32(), (z * 2.0).clamp(-most, most) + LEVEL_HALF.to_f32())
+    let (i, k, wide) = (u.to_u64(), v.to_u64(), (LEVEL_HALF * 2 + 1).to_u64())
+    let (a, b) = (u - i.to_f32(), v - k.to_f32())
+    let (near, far) = (l.all[k * wide + i] * (1.0 - a) + l.all[k * wide + i + 1] * a, l.all[(k + 1) * wide + i] * (1.0 - a) + l.all[(k + 1) * wide + i + 1] * a)
+    near * (1.0 - b) + far * b
+}

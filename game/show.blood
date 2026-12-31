@@ -93,7 +93,16 @@ const KINDS: [Kind; 32] = [
 ]
 /// The stone is painted warm in its file already; this is for tuning it.
 const STONE_TINT: kit.Color = kit.Color { r: 255, g: 255, b: 255 }
-const FILES: [str; 64] = ["pine_a.glb", "pine_a_far.glb", "oak_a.glb", "oak_a_far.glb", "birch_a.glb", "birch_a_far.glb", "fern_a.glb", "fern_a_far.glb", "rock_a.glb", "rock_a_far.glb", "fern_b.glb", "fern_b_far.glb", "pine_b.glb", "pine_b_far.glb", "split_oak.glb", "split_oak_far.glb", "bridge.glb", "bridge_far.glb", "fallen_giant.glb", "fallen_giant_far.glb", "way_stone.glb", "way_stone_far.glb", "bush_a.glb", "bush_a_far.glb", "bush_b.glb", "bush_b_far.glb", "log_a.glb", "log_a_far.glb", "stump_a.glb", "stump_a_far.glb", "mushrooms_a.glb", "mushrooms_a_far.glb", "rock_b.glb", "rock_b_far.glb", "rock_c.glb", "rock_c_far.glb", "pine_c.glb", "pine_c_far.glb", "pine_d.glb", "pine_d_far.glb", "pine_young.glb", "pine_young_far.glb", "oak_b.glb", "oak_b_far.glb", "oak_c.glb", "oak_c_far.glb", "oak_d.glb", "oak_d_far.glb", "oak_young.glb", "oak_young_far.glb", "birch_b.glb", "birch_b_far.glb", "birch_c.glb", "birch_c_far.glb", "birch_d.glb", "birch_d_far.glb", "birch_young.glb", "birch_young_far.glb", "flower_a.glb", "flower_a_far.glb", "flower_b.glb", "flower_b_far.glb", "flower_c.glb", "flower_c_far.glb"]
+/// Near and far shape of each kind, one after the other. The oaks out of `orc make` have both in one file, and the kit shows the right one.
+const FILES: [str; 61] = ["pine_a.glb", "pine_a_far.glb", "golden_a.glb", "birch_a.glb", "birch_a_far.glb", "fern_a.glb", "fern_a_far.glb", "rock_a.glb", "rock_a_far.glb", "fern_b.glb", "fern_b_far.glb", "pine_b.glb", "pine_b_far.glb", "split_oak.glb", "split_oak_far.glb", "bridge.glb", "bridge_far.glb", "fallen_giant.glb", "fallen_giant_far.glb", "way_stone.glb", "way_stone_far.glb", "bush_a.glb", "bush_a_far.glb", "bush_b.glb", "bush_b_far.glb", "log_a.glb", "log_a_far.glb", "stump_a.glb", "stump_a_far.glb", "mushrooms_a.glb", "mushrooms_a_far.glb", "rock_b.glb", "rock_b_far.glb", "rock_c.glb", "rock_c_far.glb", "pine_c.glb", "pine_c_far.glb", "pine_d.glb", "pine_d_far.glb", "pine_young.glb", "pine_young_far.glb", "golden_b.glb", "golden_c.glb", "golden_d.glb", "golden_young.glb", "birch_b.glb", "birch_b_far.glb", "birch_c.glb", "birch_c_far.glb", "birch_d.glb", "birch_d_far.glb", "birch_young.glb", "birch_young_far.glb", "flower_a.glb", "flower_a_far.glb", "flower_b.glb", "flower_b_far.glb", "flower_c.glb", "flower_c_far.glb", "golden_a_leaf.glb", "golden_a_litter.glb"]
+const OAK_LEAF: u32 = 59
+const OAK_LITTER: u32 = 60
+fn is_oak(kind: u32) -> bool { kind == OAK_TREE || kind >= OAK_B && kind <= OAK_YOUNG }
+/// Which file shows this kind. Before it stand two for each kind, but only one for an oak.
+fn file_of(kind: u32, far: bool) -> u32 {
+    let oaks = (if kind > OAK_TREE { 1u32 } else { 0 }) + if kind > OAK_B { std.num.min(kind - OAK_B, 4) } else { 0 }
+    kind * 2 - oaks + if far && !is_oak(kind) { 1 } else { 0 }
+}
 
 @derive(Copy)
 struct Plant { kind: u32, at: kit.Vec3, turn: kit.Turn, size: f32, tint: kit.Color }

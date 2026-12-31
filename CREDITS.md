@@ -1,7 +1,7 @@
 # Credits of Goldenwood
 
 ## Who made this game
-OrcDev. The code and the world were written with Claude, the models with Astra, the sounds with Claude, on the ORC BLOOD engine.
+OrcDev. The code and the world were written with Claude, the models with Astra and Claude, the sounds with Claude, on the ORC BLOOD engine.
 
 ## What is by others
 Nothing in this game is by others: no model, picture, sound or piece of music was bought, downloaded or recorded. The engine and the letters on the page have licences of their own: THIRD-PARTY-NOTICES.md names them in the repository, and `licences.html` beside the finished game.
@@ -9,7 +9,7 @@ Nothing in this game is by others: no model, picture, sound or piece of music wa
 ## Made for this game
 The picture in `docs/` is a moment of the game, MIT or Apache-2.0.
 
-Trees, plants and stones, all shapes from code, without pictures:
+Trees, plants and stones, all shapes from code. Only the oaks have pictures on them, for their leaves, and those come from code, too:
 
 - assets/pine_a.glb: made for this game from formulas, by its own scripts, MIT or Apache-2.0
 - assets/pine_a_far.glb: made for this game from formulas, by its own scripts, MIT or Apache-2.0
@@ -43,14 +43,12 @@ Trees, plants and stones, all shapes from code, without pictures:
 - assets/pine_d_far.glb: made for this game from formulas, by its own scripts, MIT or Apache-2.0
 - assets/pine_young.glb: made for this game from formulas, by its own scripts, MIT or Apache-2.0
 - assets/pine_young_far.glb: made for this game from formulas, by its own scripts, MIT or Apache-2.0
-- assets/oak_b.glb: made for this game from formulas, by its own scripts, MIT or Apache-2.0
-- assets/oak_b_far.glb: made for this game from formulas, by its own scripts, MIT or Apache-2.0
-- assets/oak_c.glb: made for this game from formulas, by its own scripts, MIT or Apache-2.0
-- assets/oak_c_far.glb: made for this game from formulas, by its own scripts, MIT or Apache-2.0
-- assets/oak_d.glb: made for this game from formulas, by its own scripts, MIT or Apache-2.0
-- assets/oak_d_far.glb: made for this game from formulas, by its own scripts, MIT or Apache-2.0
-- assets/oak_young.glb: made for this game from formulas, by its own scripts, MIT or Apache-2.0
-- assets/oak_young_far.glb: made for this game from formulas, by its own scripts, MIT or Apache-2.0
+- assets/golden_a_leaf.glb: grown for this game by orc make out of models/golden_a.blood, its leaves painted by our own scripts, MIT or Apache-2.0
+- assets/golden_a_litter.glb: grown for this game by orc make out of models/golden_a.blood, its leaves painted by our own scripts, MIT or Apache-2.0
+- assets/golden_b.glb: grown for this game by orc make out of models/golden_b.blood, its leaves painted by our own scripts, MIT or Apache-2.0
+- assets/golden_c.glb: grown for this game by orc make out of models/golden_c.blood, its leaves painted by our own scripts, MIT or Apache-2.0
+- assets/golden_d.glb: grown for this game by orc make out of models/golden_d.blood, its leaves painted by our own scripts, MIT or Apache-2.0
+- assets/golden_young.glb: grown for this game by orc make out of models/golden_young.blood, its leaves painted by our own scripts, MIT or Apache-2.0
 - assets/birch_b.glb: made for this game from formulas, by its own scripts, MIT or Apache-2.0
 - assets/birch_b_far.glb: made for this game from formulas, by its own scripts, MIT or Apache-2.0
 - assets/birch_c.glb: made for this game from formulas, by its own scripts, MIT or Apache-2.0
@@ -65,8 +63,7 @@ Trees, plants and stones, all shapes from code, without pictures:
 - assets/flower_b_far.glb: made for this game from formulas, by its own scripts, MIT or Apache-2.0
 - assets/flower_c.glb: made for this game from formulas, by its own scripts, MIT or Apache-2.0
 - assets/flower_c_far.glb: made for this game from formulas, by its own scripts, MIT or Apache-2.0
-- assets/oak_a.glb: made for this game from formulas, by its own scripts, MIT or Apache-2.0
-- assets/oak_a_far.glb: made for this game from formulas, by its own scripts, MIT or Apache-2.0
+- assets/golden_a.glb: grown for this game by orc make out of models/golden_a.blood, its leaves painted by our own scripts, MIT or Apache-2.0
 - assets/birch_a.glb: made for this game from formulas, by its own scripts, MIT or Apache-2.0
 - assets/birch_a_far.glb: made for this game from formulas, by its own scripts, MIT or Apache-2.0
 - assets/fern_a.glb: made for this game from formulas, by its own scripts, MIT or Apache-2.0
